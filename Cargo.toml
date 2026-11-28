@@ -1,0 +1,7 @@
+[workspace]
+members = [
+    "crates/kannada_codec",
+    "src-tauri",
+]
+default-members = ["crates/kannada_codec"]
+resolver = "2"
