@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-get-server-info"
+description = "Allows reading the local phone connection details and QR code"
+commands.allow = ["get_server_info"]
+
+[[permission]]
+identifier = "allow-set-input-mode"
+description = "Allows changing the input mode broadcast to connected phones"
+commands.allow = ["set_input_mode"]

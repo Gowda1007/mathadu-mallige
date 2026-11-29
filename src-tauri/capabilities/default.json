@@ -3,5 +3,9 @@
   "identifier": "default",
   "description": "Core capabilities for the main desktop window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "allow-get-server-info",
+    "allow-set-input-mode"
+  ]
 }
