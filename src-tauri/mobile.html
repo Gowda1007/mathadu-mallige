@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#123c38" />
+    <title>Mathadu Mallige — Kannada voice bridge</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: "Nirmala UI", "Noto Sans Kannada", system-ui, sans-serif;
+        background: #edf2eb;
+        color: #173a35;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        --ink: #173a35;
+        --green: #0c6b5d;
+        --green-dark: #084f47;
+        --saffron: #e8ad29;
+        --paper: #fbfcf8;
+        --muted: #64746d;
+        --line: #d8e2d9;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        min-width: 280px;
+        min-height: 100vh;
+        margin: 0;
+        background:
+          radial-gradient(ellipse at 50% -18%, rgba(232, 173, 41, 0.18), transparent 44%),
+          #edf2eb;
+      }
+
+      button, textarea { font: inherit; }
+
+      .page {
+        width: min(100%, 520px);
+        min-height: 100vh;
+        margin: 0 auto;
+        padding: max(20px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+      }
+
+      .topline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 22px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+      }
+
+      .mark {
+        display: grid;
+        width: 40px;
+        height: 40px;
+        place-items: center;
+        border-radius: 13px 13px 13px 4px;
+        background: var(--green);
+        color: #fff;
+        font-size: 22px;
+        font-weight: 700;
+      }
+
+      .brand-name {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-subtitle {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .connection {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .connection-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #b87936;
+      }
+
+      .connection[data-connected="true"] .connection-dot { background: #16866f; }
+
+      .intro {
+        padding: 27px 0 20px;
+      }
+
+      .intro h1 {
+        margin: 0;
+        color: var(--ink);
+        font-size: clamp(24px, 7vw, 32px);
+        font-weight: 700;
+        letter-spacing: -0.045em;
+        line-height: 1.18;
+      }
+
+      .intro p {
+        max-width: 34ch;
+        margin: 9px 0 0;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.5;
+      }
+
+      .mode-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 2px 0 13px;
+      }
+
+      .mode-row > span:first-child {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .encoding-badge {
+        display: inline-flex;
+        min-height: 28px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+        border: 1px solid #d5e0d6;
+        border-radius: 999px;
+        background: #f8faf5;
+        color: var(--green-dark);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .encoding-badge::before {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--saffron);
+        content: "";
+      }
+
+      .segmented {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        padding: 4px;
+        border: 1px solid #d9e3da;
+        border-radius: 15px;
+        background: #e5ece5;
+      }
+
+      .segmented button {
+        min-height: 44px;
+        border: 0;
+        border-radius: 11px;
+        background: transparent;
+        color: #60716a;
+        font-size: 14px;
+        font-weight: 650;
+      }
+
+      .segmented button[aria-pressed="true"] {
+        background: var(--paper);
+        color: var(--ink);
+        box-shadow: 0 1px 3px rgba(23, 58, 53, 0.1);
+      }
+
+      .composer {
+        margin-top: 16px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--paper);
+        box-shadow: 0 8px 26px rgba(23, 58, 53, 0.055);
+      }
+
+      .composer-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 13px 15px 0;
+      }
+
+      .composer-title {
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .char-count {
+        color: #829089;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      textarea {
+        display: block;
+        width: 100%;
+        min-height: 190px;
+        resize: vertical;
+        padding: 16px 15px;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--ink);
+        font-size: 21px;
+        line-height: 1.65;
+      }
+
+      textarea::placeholder { color: #a4b0a8; }
+      textarea:focus-visible { box-shadow: inset 0 0 0 2px var(--green); }
+
+      .quick-actions {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        padding: 0 12px 12px;
+      }
+
+      .quick-actions button {
+        min-height: 43px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: #f7f9f5;
+        color: #304d46;
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .quick-actions button:active { background: #e5eee7; }
+
+      .send-button {
+        width: 100%;
+        min-height: 50px;
+        margin-top: 12px;
+        border: 0;
+        border-radius: 14px;
+        background: var(--green);
+        color: white;
+        font-size: 15px;
+        font-weight: 700;
+      }
+
+      .send-button:disabled { background: #9eafa7; }
+
+      .hint {
+        margin: 14px 2px 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .notice {
+        min-height: 20px;
+        margin: 9px 2px 0;
+        color: #8c4c24;
+        font-size: 12px;
+      }
+
+      button:focus-visible {
+        outline: 3px solid #d99d1f;
+        outline-offset: 2px;
+      }
+
+      @media (max-width: 360px) {
+        .page { padding-right: 14px; padding-left: 14px; }
+        .brand-subtitle { font-size: 11px; }
+        .quick-actions { gap: 6px; padding-right: 9px; padding-left: 9px; }
+        .quick-actions button { font-size: 12px; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { scroll-behavior: auto !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="topline">
+        <div class="brand">
+          <div class="mark" aria-hidden="true">ಮ</div>
+          <div>
+            <p class="brand-name">ಮಾತಾಡು ಮಲ್ಲಿಗೆ</p>
+            <p class="brand-subtitle">Kannada voice bridge</p>
+          </div>
+        </div>
+        <div class="connection" id="connection" role="status" data-connected="false">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-label">Connecting</span>
+        </div>
+      </header>
+
+      <section class="intro">
+        <h1>Speak in Kannada.<br />Type on your PC.</h1>
+        <p>Use Gboard voice typing or your Kannada keyboard. Your text stays on this network.</p>
+      </section>
+
+      <div class="mode-row">
+        <span>PC typing mode</span>
+        <span class="encoding-badge" id="encoding-mode" aria-label="Current PC typing mode" aria-live="polite">Unicode</span>
+      </div>
+
+      <div class="segmented" role="group" aria-label="Phone sending mode">
+        <button type="button" id="live-mode" aria-pressed="true">Live stream</button>
+        <button type="button" id="draft-mode" aria-pressed="false">Draft &amp; send</button>
+      </div>
+
+      <section class="composer" aria-label="Kannada text composer">
+        <div class="composer-head">
+          <span class="composer-title" id="composer-title">Live text</span>
+          <span class="char-count" id="char-count">0 characters</span>
+        </div>
+        <textarea id="editor" aria-label="Kannada text" placeholder="ಇಲ್ಲಿ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ…" enterkeyhint="send"></textarea>
+        <div class="quick-actions" role="group" aria-label="Editing controls">
+          <button type="button" data-action="space" aria-label="Insert a space">Space</button>
+          <button type="button" data-action="enter" aria-label="Insert a new line">Enter</button>
+          <button type="button" data-action="backspace" aria-label="Delete one character">Backspace</button>
+          <button type="button" data-action="clear">Clear</button>
+        </div>
+      </section>
+
+      <button class="send-button" id="send" type="button" hidden>Send draft to PC</button>
+      <p class="hint" id="hint">In live mode, committed text streams as you type. Draft mode only sends when you choose.</p>
+      <p class="notice" id="notice" role="status" aria-live="polite"></p>
+    </main>
+
+    <script>
+      (() => {
+        const editor = document.querySelector("#editor");
+        const connection = document.querySelector("#connection");
+        const connectionLabel = document.querySelector("#connection-label");
+        const encodingMode = document.querySelector("#encoding-mode");
+        const liveButton = document.querySelector("#live-mode");
+        const draftButton = document.querySelector("#draft-mode");
+        const composerTitle = document.querySelector("#composer-title");
+        const charCount = document.querySelector("#char-count");
+        const sendButton = document.querySelector("#send");
+        const notice = document.querySelector("#notice");
+        let socket;
+        let typingMode = "live";
+        let isComposing = false;
+        let lastSentText = "";
+        let reconnectTimer;
+
+        const token = new URLSearchParams(location.search).get("token");
+
+        function setConnection(connected, label) {
+          connection.dataset.connected = String(connected);
+          connectionLabel.textContent = label;
+        }
+
+        function send(payload) {
+          if (!socket || socket.readyState !== WebSocket.OPEN) {
+            notice.textContent = "The PC connection is unavailable. Reconnecting…";
+            return false;
+          }
+          socket.send(JSON.stringify(payload));
+          return true;
+        }
+
+        function connect() {
+          if (!token) {
+            setConnection(false, "Scan the PC QR");
+            notice.textContent = "Open this page by scanning the QR code shown on your PC.";
+            return;
+          }
+
+          const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+          socket = new WebSocket(`${scheme}//${location.host}/ws?token=${encodeURIComponent(token)}`);
+          socket.addEventListener("open", () => {
+            setConnection(true, "Connected");
+            notice.textContent = "";
+          });
+          socket.addEventListener("message", (event) => {
+            try {
+              const message = JSON.parse(event.data);
+              if (message.type === "mode" && (message.mode === "unicode" || message.mode === "nudi")) {
+                encodingMode.textContent = message.mode === "nudi" ? "Nudi" : "Unicode";
+              }
+            } catch (error) {
+              console.error("Could not read the PC status message.", error);
+            }
+          });
+          socket.addEventListener("close", () => {
+            setConnection(false, "Disconnected");
+            if (token) reconnectTimer = window.setTimeout(connect, 1800);
+          });
+          socket.addEventListener("error", () => {
+            setConnection(false, "Connection error");
+          });
+        }
+
+        function updateCount() {
+          const count = Array.from(editor.value).length;
+          charCount.textContent = `${count} ${count === 1 ? "character" : "characters"}`;
+        }
+
+        function sendEdit() {
+          if (typingMode !== "live" || isComposing) return;
+
+          const before = Array.from(lastSentText);
+          const after = Array.from(editor.value);
+          let start = 0;
+          while (start < before.length && start < after.length && before[start] === after[start]) start++;
+
+          let suffix = 0;
+          while (
+            suffix < before.length - start &&
+            suffix < after.length - start &&
+            before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+          ) suffix++;
+
+          const deleteCount = before.length - start - suffix;
+          const insert = after.slice(start, after.length - suffix).join("");
+          if (deleteCount === 0 && insert.length === 0) return;
+
+          if (send({ type: "edit", start, deleteCount, insert })) {
+            lastSentText = editor.value;
+          }
+        }
+
+        function chooseTypingMode(mode) {
+          typingMode = mode;
+          const live = mode === "live";
+          liveButton.setAttribute("aria-pressed", String(live));
+          draftButton.setAttribute("aria-pressed", String(!live));
+          composerTitle.textContent = live ? "Live text" : "Draft";
+          sendButton.hidden = live;
+          if (live) lastSentText = editor.value;
+          notice.textContent = "";
+        }
+
+        editor.addEventListener("input", () => {
+          updateCount();
+          if (!isComposing) sendEdit();
+        });
+        editor.addEventListener("compositionstart", () => {
+          isComposing = true;
+        });
+        editor.addEventListener("compositionend", () => {
+          isComposing = false;
+          sendEdit();
+        });
+
+        liveButton.addEventListener("click", () => chooseTypingMode("live"));
+        draftButton.addEventListener("click", () => chooseTypingMode("draft"));
+
+        document.querySelectorAll("[data-action]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const action = button.dataset.action;
+            let start = editor.selectionStart;
+            let end = editor.selectionEnd;
+            if (action === "clear") {
+              editor.value = "";
+              start = 0;
+            } else if (action === "backspace") {
+              if (start === end && start > 0) {
+                const previous = Array.from(editor.value.slice(0, start)).pop() || "";
+                start -= previous.length;
+              }
+              editor.value = editor.value.slice(0, start) + editor.value.slice(end);
+            } else {
+              const inserted = action === "space" ? " " : "\n";
+              editor.value = editor.value.slice(0, start) + inserted + editor.value.slice(end);
+              start += inserted.length;
+            }
+            editor.setSelectionRange(start, start);
+            editor.dispatchEvent(new Event("input", { bubbles: true }));
+            editor.focus();
+          });
+        });
+
+        sendButton.addEventListener("click", () => {
+          if (send({ type: "draft", text: editor.value })) {
+            editor.value = "";
+            lastSentText = "";
+            updateCount();
+            notice.textContent = "Draft sent to the PC.";
+          }
+        });
+
+        updateCount();
+        connect();
+        window.addEventListener("beforeunload", () => {
+          window.clearTimeout(reconnectTimer);
+          if (socket) socket.close();
+        });
+      })();
+    </script>
+  </body>
+</html>
