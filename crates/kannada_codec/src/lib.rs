@@ -1,5 +1,4 @@
 const VIRAMA: char = '್';
-const ZERO_WIDTH_JOINER: char = '\u{200D}';
 const REPH: &str = "ð";
 const SPACER: char = 'ö';
 const VOWEL_LENGTH: char = 'ೕ';
@@ -378,31 +377,43 @@ const CONSONANTS: &[Consonant] = &[
 
 /// Converts Kannada Unicode text to the legacy Nudi font encoding.
 ///
-/// Spaces, punctuation, and unsupported characters are passed through. ZWJ
-/// is a formatting control and is omitted from legacy output. Other
-/// unsupported characters, including ZWNJ, are passed through.
+/// Spaces, punctuation, unsupported characters, and join controls are passed through.
 pub fn unicode_to_nudi(input: &str) -> String {
-    let chars: Vec<char> = input
-        .chars()
-        .filter(|&ch| ch != ZERO_WIDTH_JOINER)
-        .collect();
+    let chars: Vec<char> = input.chars().collect();
     let mut output = String::new();
     let mut index = 0;
 
     while index < chars.len() {
-        if chars[index] == 'ರ'
+        // Sanchaya Nudi/Baraha mappings (GPL-3.0-or-later):
+        // https://github.com/sanchaya/kannada-font-converter
+        if chars[index] == 'ಕ'
             && chars.get(index + 1) == Some(&VIRAMA)
-            && chars
-                .get(index + 2)
-                .is_some_and(|&ch| find_consonant(ch).is_some())
+            && chars.get(index + 2) == Some(&'ಷ')
         {
-            let (encoded, end) = encode_akshara(&chars, index + 2, true);
-            output.push_str(&encoded);
-            index = end;
-        } else if find_consonant(chars[index]).is_some() {
-            let (encoded, end) = encode_akshara(&chars, index, false);
-            output.push_str(&encoded);
-            index = end;
+            output.push('x');
+            index += 3;
+        } else if chars[index] == 'ಜ'
+            && chars.get(index + 1) == Some(&VIRAMA)
+            && chars.get(index + 2) == Some(&'ಞ')
+        {
+            output.push_str("GY");
+            index += 3;
+        } else if let Some(entry) = find_consonant(chars[index]) {
+            if let Some((matra, consumed)) = parse_matra(&chars, index + 1) {
+                if let Some(encoded) = encode_consonant(chars[index], Some(matra), false) {
+                    output.push_str(&encoded);
+                    index += 1 + consumed;
+                    continue;
+                }
+            }
+
+            if chars.get(index + 1) == Some(&VIRAMA) {
+                output.push_str(entry.halant);
+                index += 2;
+            } else {
+                output.push_str(entry.bare);
+                index += 1;
+            }
         } else if let Some((_, legacy)) = INDEPENDENT_VOWELS
             .iter()
             .find(|&&(unicode, _)| unicode == chars[index])
@@ -420,8 +431,11 @@ pub fn unicode_to_nudi(input: &str) -> String {
         {
             output.push(*ascii);
             index += 1;
+        } else if chars[index] == VIRAMA {
+            output.push('ï');
+            index += 1;
         } else if chars[index] == 'ಽ' {
-            output.push_str("„");
+            output.push('„');
             index += 1;
         } else {
             output.push(chars[index]);
@@ -436,13 +450,21 @@ pub fn unicode_to_nudi(input: &str) -> String {
 ///
 /// Unrecognized bytes are passed through unchanged. Since legacy Nudi reuses
 /// ASCII bytes, recognized sequences are decoded even inside mixed text.
+/// The ambiguous `xï` sequence is decoded as `ಕ್ಷ್` before a consonant and
+/// as `ಥ್` otherwise.
 pub fn nudi_to_unicode(input: &str) -> String {
     let chars: Vec<char> = input.chars().collect();
     let mut output = String::new();
     let mut index = 0;
 
     while index < chars.len() {
-        if let Some((decoded, consumed)) = decode_cluster(&chars, index) {
+        if chars[index] == 'x'
+            && chars.get(index + 1) == Some(&'ï')
+            && starts_with_consonant_encoding(&chars, index + 2)
+        {
+            output.push_str("ಕ್ಷ್");
+            index += 2;
+        } else if let Some((decoded, consumed)) = decode_cluster(&chars, index) {
             output.push_str(&decoded);
             index += consumed;
         } else if let Some((decoded, consumed)) = decode_simple(&chars, index) {
@@ -457,83 +479,10 @@ pub fn nudi_to_unicode(input: &str) -> String {
     output
 }
 
-fn encode_akshara(chars: &[char], start: usize, has_reph: bool) -> (String, usize) {
-    let base = chars[start];
-    let mut index = start + 1;
-    let mut vattus = Vec::new();
-    let mut has_trailing_halant = false;
-
-    while chars.get(index) == Some(&VIRAMA) {
-        match chars.get(index + 1).copied() {
-            Some(next) if find_consonant(next).is_some() => {
-                vattus.push(next);
-                index += 2;
-            }
-            _ => {
-                has_trailing_halant = true;
-                index += 1;
-                break;
-            }
-        }
-    }
-
-    let matra = parse_matra(chars, index);
-    if let Some((_, consumed)) = matra {
-        index += consumed;
-    }
-
-    let mut modifiers = Vec::new();
-    while let Some(&modifier) = chars.get(index) {
-        if let Some((_, legacy)) = MODIFIERS.iter().find(|&&(unicode, _)| unicode == modifier) {
-            modifiers.push(*legacy);
-            index += 1;
-        } else {
-            break;
-        }
-    }
-
-    let Some(mut encoded) =
-        encode_consonant(base, matra.map(|(form, _)| form), has_trailing_halant)
-    else {
-        return (chars[start..index].iter().collect(), index);
-    };
-
-    if !vattus.is_empty() || has_reph {
-        if let Some(tail) = take_tail_mark(&mut encoded) {
-            if has_reph {
-                encoded.push_str(REPH);
-            }
-
-            for (position, &vattu) in vattus.iter().enumerate() {
-                if vattu == 'ಯ' && position == 1 {
-                    encoded.push(SPACER);
-                }
-                encoded.push_str(vattu_code(vattu, position > 0));
-            }
-
-            if !vattus.is_empty() && tail == 'Ê' && vattus.len() > 1 {
-                encoded.push(SPACER);
-            }
-            encoded.push(tail);
-        } else {
-            if has_reph {
-                encoded.push_str(REPH);
-            }
-
-            for (position, &vattu) in vattus.iter().enumerate() {
-                if vattu == 'ಯ' && position == 1 {
-                    encoded.push(SPACER);
-                }
-                encoded.push_str(vattu_code(vattu, position > 0));
-            }
-        }
-    }
-
-    for modifier in modifiers {
-        encoded.push_str(modifier);
-    }
-
-    (encoded, index)
+fn starts_with_consonant_encoding(chars: &[char], start: usize) -> bool {
+    decode_cluster(chars, start)
+        .or_else(|| decode_simple(chars, start))
+        .is_some_and(|(decoded, _)| decoded.chars().any(|ch| find_consonant(ch).is_some()))
 }
 
 fn encode_consonant(
@@ -565,6 +514,7 @@ fn parse_matra(chars: &[char], start: usize) -> Option<(usize, usize)> {
         'ು' => Some((3, 1)),
         'ೂ' => Some((4, 1)),
         'ೃ' => Some((5, 1)),
+        'ೆ' if chars.get(start + 1) == Some(&'ೖ') => Some((8, 2)),
         'ೆ' if chars.get(start + 1) == Some(&'ೂ') && chars.get(start + 2) == Some(&VOWEL_LENGTH) => {
             Some((10, 3))
         }
@@ -577,26 +527,6 @@ fn parse_matra(chars: &[char], start: usize) -> Option<(usize, usize)> {
         'ೋ' => Some((10, 1)),
         'ೌ' => Some((11, 1)),
         _ => None,
-    }
-}
-
-fn take_tail_mark(encoded: &mut String) -> Option<char> {
-    let tail = encoded.chars().last()?;
-    if tail == 'Ã' || tail == 'Ê' {
-        encoded.pop();
-        Some(tail)
-    } else {
-        None
-    }
-}
-
-fn vattu_code(consonant: char, stacked: bool) -> &'static str {
-    if consonant == 'ರ' && stacked {
-        "ç"
-    } else {
-        find_consonant(consonant)
-            .map(|entry| entry.vattu)
-            .unwrap_or("")
     }
 }
 
@@ -758,6 +688,12 @@ fn decode_simple(chars: &[char], start: usize) -> Option<(String, usize)> {
     let input: String = chars[start..].iter().collect();
     let mut best: Option<(String, usize)> = None;
 
+    for (legacy, unicode) in [("GY", "ಜ್ಞ"), ("x", "ಕ್ಷ"), ("ï", "್")] {
+        if input.starts_with(legacy) {
+            choose_longest(&mut best, unicode.to_owned(), legacy);
+        }
+    }
+
     for &(unicode, legacy) in INDEPENDENT_VOWELS.iter().chain(MODIFIERS) {
         if input.starts_with(legacy) {
             choose_longest(&mut best, unicode.to_string(), legacy);
@@ -819,15 +755,30 @@ mod tests {
     #[test]
     fn encodes_required_nudi_clusters() {
         let cases = [
-            ("ಕರ್ನಾಟಕ", "PÀ£ÁðlPÀ"),
-            ("ಸರ್ವಜ್ಞ", "¸ÀªÀðdÕ"),
-            ("ಸ್ತ್ರೀ", "¹ÛçÃ"),
-            ("ಲಕ್ಷ್ಮೀ", "®QëäÃ"),
-            ("ಜ್ಞಾನ", "eÁÕ£À"),
+            ("ಕರ್ನಾಟಕ", "PÀgï£ÁlPÀ"),
+            ("ಸರ್ವಜ್ಞ", "¸ÀgïªÀGY"),
+            ("ಸ್ತ್ರೀ", "¸ïvïjÃ"),
+            ("ಲಕ್ಷ್ಮೀ", "®xï«ÄÃ"),
+            ("ಜ್ಞಾನ", "GYಾ£À"),
         ];
 
         for (unicode, nudi) in cases {
             assert_eq!(unicode_to_nudi(unicode), nudi, "{unicode}");
+        }
+    }
+
+    #[test]
+    fn encodes_reph_and_vattakshara_ordering() {
+        let cases = [
+            ("ರ್ಕ", "gïPÀ"),
+            ("ಕ್ರಿ", "Pïj"),
+            ("ತ್ರ", "vïgÀ"),
+            ("ಸ್ತ್ರೀ", "¸ïvïjÃ"),
+        ];
+
+        for (unicode, nudi) in cases {
+            assert_eq!(unicode_to_nudi(unicode), nudi, "{unicode}");
+            assert_eq!(nudi_to_unicode(nudi), unicode, "{nudi}");
         }
     }
 
@@ -849,15 +800,63 @@ mod tests {
     fn accepts_decomposed_matras_and_join_controls() {
         let input = "ಕೋ"; // E + UU + vowel length mark
         assert_eq!(unicode_to_nudi(input), "PÉÆÃ");
-        assert_eq!(unicode_to_nudi("ಕ್‍ಷ"), "PÀë");
+        assert_eq!(unicode_to_nudi("ಕ್ಷ"), "x");
+        assert_eq!(unicode_to_nudi("ಕ್‍ಷ"), "Pï‍µÀ");
         assert_eq!(unicode_to_nudi("ಕ್‌ಷ"), "Pï‌µÀ");
         assert_eq!(nudi_to_unicode("PÉÆÃ"), "ಕೋ");
+    }
+
+    #[test]
+    fn encodes_canonical_and_decomposed_vowel_signs() {
+        let cases = [
+            ("ಕೈ", "PÉÊ"),
+            ("ಕೈ", "PÉÊ"),
+            ("ಕೊ", "PÉÆ"),
+            ("ಕೊ", "PÉÆ"),
+            ("ಕೋ", "PÉÆÃ"),
+            ("ಕೋ", "PÉÆÃ"),
+            ("ಕೌ", "PË"),
+        ];
+
+        for (unicode, nudi) in cases {
+            assert_eq!(unicode_to_nudi(unicode), nudi, "{unicode}");
+        }
+    }
+
+    #[test]
+    fn preserves_join_controls_in_legacy_output() {
+        for (unicode, nudi) in [("ಕ್‍ಷ", "Pï‍µÀ"), ("ಕ್‌ಷ", "Pï‌µÀ")] {
+            assert_eq!(unicode_to_nudi(unicode), nudi);
+            assert_eq!(nudi_to_unicode(nudi), unicode);
+        }
+    }
+
+    #[test]
+    fn resolves_the_ambiguous_ksha_halant_sequence_contextually() {
+        assert_eq!(nudi_to_unicode("xï«ÄÃ"), "ಕ್ಷ್ಮೀ");
+        assert_eq!(nudi_to_unicode("xï"), "ಥ್");
     }
 
     #[test]
     fn preserves_non_kannada_text_and_unknown_legacy_bytes() {
         assert_eq!(unicode_to_nudi("Hello, 123!\n"), "Hello, 123!\n");
         assert_eq!(nudi_to_unicode("!?\n"), "!?\n");
+    }
+
+    #[test]
+    fn covers_vowels_modifiers_digits_and_ascii_punctuation() {
+        assert_eq!(
+            unicode_to_nudi("ಋ ಕೃ ಂಃ ೦೧೨೩೪೫೬೭೮೯"),
+            "IÄ PÀÈ AB 0123456789"
+        );
+        assert_eq!(
+            nudi_to_unicode("IÄ PÀÈ AB 0123456789"),
+            "ಋ ಕೃ ಂಃ ೦೧೨೩೪೫೬೭೮೯"
+        );
+
+        let punctuation = "!?. ,:;()[]{}<>+-=_&%$#@/\\'\"`~";
+        assert_eq!(unicode_to_nudi(punctuation), punctuation);
+        assert_eq!(nudi_to_unicode(punctuation), punctuation);
     }
 
     #[test]

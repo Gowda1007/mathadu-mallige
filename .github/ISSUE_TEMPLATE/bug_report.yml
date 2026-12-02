@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a reproducible problem in Mathadu Mallige
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include dictated text, session tokens, private pairing URLs, private IPs, or personal data. Use synthetic examples.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the problem without sharing private dictated content.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include synthetic sample text and the relevant app mode.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: Version number or short commit hash
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version
+      placeholder: For example, Windows 11 24H2
+    validations:
+      required: false

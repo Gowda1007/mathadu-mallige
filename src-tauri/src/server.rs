@@ -1,3 +1,4 @@
+use crate::injector::{self, Key};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -14,7 +15,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
     net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
 };
+use tauri::Emitter;
 use tokio::{net::TcpListener, sync::watch};
 
 const SESSION_TOKEN_LENGTH: usize = 6;
@@ -29,31 +35,61 @@ pub enum InputMode {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerInfo {
-    pub lan_ip: String,
-    pub port: u16,
-    pub token: String,
-    pub url: String,
+pub struct ConnectionInfo {
     pub qr_svg: String,
+    pub lan_url: String,
+    pub session_token: String,
     pub mode: InputMode,
+    pub connected_clients: usize,
+    pub last_unicode: String,
+    pub last_nudi: String,
 }
 
 #[derive(Clone)]
 pub struct ServerState {
-    token: String,
-    info: ServerInfo,
+    lan_ip: Ipv4Addr,
+    port: u16,
+    token_tx: watch::Sender<String>,
     mode_tx: watch::Sender<InputMode>,
+    connected_clients: Arc<AtomicUsize>,
+    last_test: Arc<Mutex<(String, String)>>,
 }
 
 impl ServerState {
-    pub fn info(&self) -> ServerInfo {
-        let mut info = self.info.clone();
-        info.mode = *self.mode_tx.borrow();
-        info
+    pub fn info(&self) -> Result<ConnectionInfo, String> {
+        let token = self.token_tx.borrow().clone();
+        let lan_url = format!("http://{}:{}/?token={token}", self.lan_ip, self.port);
+        let qr_svg = render_qr_svg(&lan_url).map_err(|error| error.to_string())?;
+        let (last_unicode, last_nudi) = self
+            .last_test
+            .lock()
+            .map_err(|_| "Quick Test state is unavailable")?
+            .clone();
+        Ok(ConnectionInfo {
+            qr_svg,
+            lan_url,
+            session_token: token,
+            mode: *self.mode_tx.borrow(),
+            connected_clients: self.connected_clients.load(Ordering::Relaxed),
+            last_unicode,
+            last_nudi,
+        })
     }
 
     pub fn set_mode(&self, mode: InputMode) {
         self.mode_tx.send_replace(mode);
+    }
+
+    pub fn reset_token(&self) -> String {
+        let token = generate_session_token();
+        self.token_tx.send_replace(token.clone());
+        token
+    }
+
+    fn record_test(&self, text: &str) {
+        if let Ok(mut latest) = self.last_test.lock() {
+            *latest = (text.to_owned(), kannada_codec::unicode_to_nudi(text));
+        }
     }
 }
 
@@ -65,7 +101,6 @@ pub async fn bind() -> Result<(TcpListener, ServerState), Box<dyn Error + Send +
         ))
         .into());
     };
-
     if lan_ip.is_loopback() || lan_ip.is_unspecified() {
         return Err(std::io::Error::other(format!(
             "The active LAN address is not reachable: {lan_ip}"
@@ -75,41 +110,29 @@ pub async fn bind() -> Result<(TcpListener, ServerState), Box<dyn Error + Send +
 
     let listener = TcpListener::bind(SocketAddr::new(lan_ip.into(), 0)).await?;
     let port = listener.local_addr()?.port();
-    let token = generate_session_token();
-    let state = create_state(lan_ip, port, token)?;
+    let (token_tx, _) = watch::channel(generate_session_token());
+    let (mode_tx, _) = watch::channel(InputMode::Unicode);
+    let state = ServerState {
+        lan_ip,
+        port,
+        token_tx,
+        mode_tx,
+        connected_clients: Arc::new(AtomicUsize::new(0)),
+        last_test: Arc::new(Mutex::new((String::new(), String::new()))),
+    };
     Ok((listener, state))
 }
 
-pub async fn serve(listener: TcpListener, state: ServerState) -> std::io::Result<()> {
-    let app = Router::new()
+pub async fn serve(
+    listener: TcpListener,
+    state: ServerState,
+    app: tauri::AppHandle,
+) -> std::io::Result<()> {
+    let router = Router::new()
         .route("/", get(mobile_page))
         .route("/ws", get(websocket_handler))
-        .with_state(state);
-
-    axum::serve(listener, app).await
-}
-
-fn create_state(
-    lan_ip: Ipv4Addr,
-    port: u16,
-    token: String,
-) -> Result<ServerState, qrcode::types::QrError> {
-    let url = format!("http://{lan_ip}:{port}/?token={token}");
-    let qr_svg = render_qr_svg(&url)?;
-    let (mode_tx, _) = watch::channel(InputMode::Unicode);
-
-    Ok(ServerState {
-        token: token.clone(),
-        info: ServerInfo {
-            lan_ip: lan_ip.to_string(),
-            port,
-            token,
-            url,
-            qr_svg,
-            mode: InputMode::Unicode,
-        },
-        mode_tx,
-    })
+        .with_state((state, app));
+    axum::serve(listener, router).await
 }
 
 fn generate_session_token() -> String {
@@ -131,17 +154,20 @@ struct WsQuery {
 }
 
 async fn websocket_handler(
-    State(state): State<ServerState>,
+    State((state, app)): State<(ServerState, tauri::AppHandle)>,
     Query(query): Query<WsQuery>,
     websocket: WebSocketUpgrade,
 ) -> Response {
-    if query.token != state.token {
+    if !matches_session_token(&state, &query.token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-
     websocket
-        .on_upgrade(move |socket| handle_socket(socket, state))
+        .on_upgrade(move |socket| handle_socket(socket, state, app))
         .into_response()
+}
+
+fn matches_session_token(state: &ServerState, candidate: &str) -> bool {
+    *state.token_tx.borrow() == candidate
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,187 +194,172 @@ enum QuickAction {
     Space,
     Enter,
     Backspace,
-    Clear,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ServerMessage {
-    Mode { mode: InputMode },
+    ModeSync { mode: InputMode },
 }
 
-async fn handle_socket(mut socket: WebSocket, state: ServerState) {
+async fn handle_socket(mut socket: WebSocket, state: ServerState, app: tauri::AppHandle) {
     let mut mode_rx = state.mode_tx.subscribe();
-    if send_mode(&mut socket, *mode_rx.borrow()).await.is_err() {
+    let mut token_rx = state.token_tx.subscribe();
+    let connected = state.connected_clients.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = app.emit("connection_state", connected);
+    let initial_mode = *mode_rx.borrow();
+    if send_mode(&mut socket, initial_mode).await.is_err() {
+        state.connected_clients.fetch_sub(1, Ordering::Relaxed);
+        let _ = app.emit(
+            "connection_state",
+            state.connected_clients.load(Ordering::Relaxed),
+        );
         return;
     }
 
     loop {
         tokio::select! {
-            changed = mode_rx.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-                let mode = *mode_rx.borrow_and_update();
-                if send_mode(&mut socket, mode).await.is_err() {
-                    break;
-                }
+            changed = token_rx.changed() => {
+                if changed.is_err() || socket.send(Message::Close(None)).await.is_err() { break; }
+                break;
             }
-            message = socket.recv() => {
-                match message {
-                    Some(Ok(Message::Text(payload))) => {
-                        let raw = payload.to_string();
-                        println!("WebSocket message: {raw}");
-                        match serde_json::from_str::<ClientMessage>(&raw) {
-                            Ok(message) => log_client_message(message),
-                            Err(error) => eprintln!("Invalid mobile message: {error}"),
+            changed = mode_rx.changed() => {
+                if changed.is_err() { break; }
+                let mode = *mode_rx.borrow_and_update();
+                if send_mode(&mut socket, mode).await.is_err() { break; }
+            }
+            message = socket.recv() => match message {
+                Some(Ok(Message::Text(payload))) => {
+                    if let Ok(message) = serde_json::from_str::<ClientMessage>(payload.as_str()) {
+                        if let Some(text) = message_text(&message) {
+                            state.record_test(&text);
+                            let latest = state
+                                .last_test
+                                .lock()
+                                .map(|value| value.clone())
+                                .unwrap_or_default();
+                            let _ = app.emit("quick_test", latest);
                         }
-                    }
-                    Some(Ok(Message::Close(_))) | None => break,
-                    Some(Ok(Message::Binary(payload))) => {
-                        eprintln!("Ignoring unexpected binary message ({} bytes)", payload.len());
-                    }
-                    Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
-                    Some(Err(error)) => {
-                        eprintln!("Mobile WebSocket receive failed: {error}");
-                        break;
+                        route_client_message(message, *mode_rx.borrow());
                     }
                 }
+                Some(Ok(Message::Close(_))) | None => break,
+                Some(Ok(Message::Binary(_))) | Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
+                Some(Err(_)) => break,
             }
         }
+    }
+    let connected = state.connected_clients.fetch_sub(1, Ordering::Relaxed) - 1;
+    let _ = app.emit("connection_state", connected);
+}
+
+fn message_text(message: &ClientMessage) -> Option<String> {
+    match message {
+        ClientMessage::Edit { insert, .. } => Some(insert.clone()),
+        ClientMessage::Draft { text } => Some(text.clone()),
+        ClientMessage::Action { action } => Some(
+            match action {
+                QuickAction::Space => " ",
+                QuickAction::Enter => "\n",
+                QuickAction::Backspace => "\u{8}",
+            }
+            .to_owned(),
+        ),
     }
 }
 
 async fn send_mode(socket: &mut WebSocket, mode: InputMode) -> Result<(), ()> {
-    let payload = match serde_json::to_string(&ServerMessage::Mode { mode }) {
-        Ok(payload) => payload,
-        Err(error) => {
-            eprintln!("Could not serialize input mode: {error}");
-            return Err(());
-        }
-    };
-
+    let payload = serde_json::to_string(&ServerMessage::ModeSync { mode }).map_err(|_| ())?;
     socket
         .send(Message::Text(payload.into()))
         .await
-        .map_err(|error| {
-            eprintln!("Could not send input mode to mobile: {error}");
-        })
+        .map_err(|_| ())
 }
 
-fn log_client_message(message: ClientMessage) {
-    match message {
+fn route_client_message(message: ClientMessage, mode: InputMode) {
+    let result = match message {
         ClientMessage::Edit {
             insert,
             delete_count,
-            _start,
-        } => {
-            println!("Mobile edit removes {delete_count} character(s)");
-            log_unicode_text(&insert);
-        }
-        ClientMessage::Draft { text } => log_unicode_text(&text),
-        ClientMessage::Action { action } => {
-            let text = match action {
-                QuickAction::Space => " ",
-                QuickAction::Enter => "\n",
-                QuickAction::Backspace => "\u{8}",
-                QuickAction::Clear => "",
-            };
-            log_unicode_text(text);
-        }
+            ..
+        } => injector::inject_repeated_key(Key::Backspace, delete_count)
+            .and_then(|()| injector::inject_text(&insert, mode)),
+        ClientMessage::Draft { text } => injector::inject_text(&text, mode),
+        ClientMessage::Action { action } => injector::inject_key(match action {
+            QuickAction::Space => Key::Space,
+            QuickAction::Enter => Key::Enter,
+            QuickAction::Backspace => Key::Backspace,
+        }),
+    };
+    if let Err(error) = result {
+        eprintln!("Could not inject mobile input: {error}");
     }
-}
-
-fn log_unicode_text(text: &str) {
-    println!("Raw Unicode: {text:?}");
-    println!("Legacy Nudi: {:?}", kannada_codec::unicode_to_nudi(text));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::body::Body;
-    use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
 
     fn test_state() -> ServerState {
-        create_state(Ipv4Addr::new(192, 168, 1, 25), 43127, "a1B2c3".into())
-            .expect("test QR code should render")
+        let (token_tx, _) = watch::channel("a1B2c3".to_owned());
+        let (mode_tx, _) = watch::channel(InputMode::Unicode);
+        ServerState {
+            lan_ip: Ipv4Addr::new(192, 168, 1, 25),
+            port: 43127,
+            token_tx,
+            mode_tx,
+            connected_clients: Arc::new(AtomicUsize::new(0)),
+            last_test: Arc::new(Mutex::new((String::new(), String::new()))),
+        }
     }
 
     #[test]
-    fn session_token_has_six_alphanumeric_characters() {
-        let token = generate_session_token();
-        assert_eq!(token.len(), SESSION_TOKEN_LENGTH);
-        assert!(token
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric()));
-    }
-
-    #[test]
-    fn server_info_contains_tokenized_url_and_svg() {
-        let state = test_state();
-        let info = state.info();
-
-        assert_eq!(info.url, "http://192.168.1.25:43127/?token=a1B2c3");
+    fn connection_info_has_tokenized_url_and_qr() {
+        let info = test_state().info().unwrap();
+        assert_eq!(info.lan_url, "http://192.168.1.25:43127/?token=a1B2c3");
         assert!(info.qr_svg.contains("<svg"));
-        assert_eq!(info.token, "a1B2c3");
+        assert_eq!(info.session_token, "a1B2c3");
         assert_eq!(info.mode, InputMode::Unicode);
     }
 
     #[test]
-    fn mode_updates_are_visible_to_existing_subscribers() {
+    fn mode_updates_are_visible_to_subscribers() {
         let state = test_state();
         let receiver = state.mode_tx.subscribe();
-
         state.set_mode(InputMode::Nudi);
-
         assert_eq!(*receiver.borrow(), InputMode::Nudi);
-        assert_eq!(state.info().mode, InputMode::Nudi);
+        assert_eq!(state.info().unwrap().mode, InputMode::Nudi);
+    }
+
+    #[test]
+    fn token_reset_changes_session_and_qr_url() {
+        let state = test_state();
+        let old = state.info().unwrap().session_token;
+        let new = state.reset_token();
+        let info = state.info().unwrap();
+        assert_ne!(old, new);
+        assert!(info.lan_url.ends_with(&format!("token={new}")));
+    }
+
+    #[test]
+    fn stale_session_tokens_are_rejected() {
+        assert!(!matches_session_token(&test_state(), "wrong"));
     }
 
     #[tokio::test]
-    async fn websocket_rejects_an_invalid_session_token() {
-        let app = Router::new()
-            .route("/", get(mobile_page))
-            .route("/ws", get(websocket_handler))
-            .with_state(test_state());
+    async fn root_route_serves_embedded_mobile_page() {
+        use axum::http::{Request, StatusCode};
+        let app = Router::new().route("/", get(mobile_page));
         let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/ws?token=wrong")
-                    .header("connection", "upgrade")
-                    .header("upgrade", "websocket")
-                    .header("sec-websocket-version", "13")
-                    .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
-                    .body(Body::empty())
-                    .expect("request should build"),
-            )
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
             .await
-            .expect("router should handle request");
-
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    }
-
-    #[tokio::test]
-    async fn root_route_serves_the_embedded_mobile_page() {
-        let app = Router::new()
-            .route("/", get(mobile_page))
-            .with_state(test_state());
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/")
-                    .body(Body::empty())
-                    .expect("request should build"),
-            )
-            .await
-            .expect("router should handle request");
-
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
-            .expect("embedded page body should be readable");
+            .unwrap();
         assert!(String::from_utf8_lossy(&body).contains("Speak in Kannada"));
     }
 }

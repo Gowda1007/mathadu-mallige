@@ -1,9 +1,14 @@
 [[permission]]
-identifier = "allow-get-server-info"
+identifier = "allow-get-connection-info"
 description = "Allows reading the local phone connection details and QR code"
-commands.allow = ["get_server_info"]
+commands.allow = ["get_connection_info"]
 
 [[permission]]
-identifier = "allow-set-input-mode"
+identifier = "allow-set-output-mode"
 description = "Allows changing the input mode broadcast to connected phones"
-commands.allow = ["set_input_mode"]
+commands.allow = ["set_output_mode"]
+
+[[permission]]
+identifier = "allow-reset-session-token"
+description = "Allows rotating the local phone session token"
+commands.allow = ["reset_session_token"]

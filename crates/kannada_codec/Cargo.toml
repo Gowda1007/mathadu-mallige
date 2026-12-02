@@ -3,7 +3,8 @@ name = "kannada_codec"
 version = "0.1.0"
 edition = "2021"
 description = "Deterministic Kannada Unicode and legacy Nudi converter"
-license = "MIT AND CC-BY-4.0"
+license.workspace = true
+repository.workspace = true
 
 [lib]
 path = "src/lib.rs"
