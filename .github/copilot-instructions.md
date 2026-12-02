@@ -54,7 +54,7 @@ Load the relevant `SKILL.md` before writing code. If a required skill is missing
   - Keep conversion deterministic and modular behind an `EncodingProfile` enum/trait, starting with `NudiBaraha`. Future ShreeLipi, Akruti, and other legacy profiles must be addable without breaking M1–M5.
 - **Sanchaya Reference & License Hygiene (`kannada_codec`)**:
   - Use [Sanchaya's Kannada Font Converter](https://github.com/sanchaya/kannada-font-converter) as an external reference for clean-room verification. It covers 15 legacy ASCII encodings, including Nudi/Baraha, ShreeLipi, SriLipi 850, Shree Deccan, Akruti, Prakashak, Surabhi, ISM Nandi, Dharma ILs, Janna, Suchi Kan, and WinKey.
-  - Before using it, inspect the repository's `LICENSE`. The converter is GPL-3.0. If this repository is MIT/Apache-2.0—or has no explicit GPL-3.0 authorization—use Sanchaya only as an external oracle for golden expectations; never copy its GPL-3.0 code or mapping tables. Directly porting those tables requires the user's explicit decision to switch the repository/crate to GPL-3.0 and full Sanchaya attribution.
+  - This repository is licensed under GPL-3.0-or-later (see root `LICENSE`). The converter is GPL-3.0-or-later; its code and mapping tables may be ported with full Sanchaya attribution, preserved license notices, and compliance with the applicable GPL source-distribution terms.
   - Cross-check clean-room golden cases for reph reordering, vattakshara-before-vowel ordering, double vattakshara (`ತ್ರ` / `ಸ್ತ್ರೀ`), `ZWJ` / `ZWNJ`, and split vowel signs.
 - **Golden & Round-Trip Tests**:
   - Maintain golden tests (`known Unicode -> verified Nudi byte array`) alongside round-trip tests.

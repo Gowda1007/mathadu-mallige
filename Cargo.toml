@@ -1,3 +1,7 @@
+[workspace.package]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Gowda1007/mathadu-mallige"
+
 [workspace]
 members = [
     "crates/kannada_codec",
