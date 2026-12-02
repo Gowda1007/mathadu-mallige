@@ -1,11 +1,11 @@
-M1 | AUDIT_PENDING | 2026-12-01 | 4e8ce0f | Codec implementation exists; Phase 0 verification pending.
+M1 | VERIFIED | 2026-12-01 | 4e8ce0f | The five required Sanchaya-referenced goldens and edge coverage are verified: 11 codec tests pass within the workspace suite (8 app tests also pass), covering reph, vattakshara order, ZWJ/ZWNJ, normalized split vowel signs, vocalic `ಋ`/`ೃ`, modifiers, digits, and punctuation. Sanchaya reports 2,077/2,077 Nudi/Baraha round-trip cases (last tested 2026-08-31), but remains under active development; `ಜ್ಞಾನ` includes mixed Unicode and some NFD split vowels are only partly converted. Phase 0 desktop/runtime verification remains pending.
 M2 | AUDIT_PENDING | 2026-12-01 | 0bbcf86 | LAN server and mobile page exist; Phase 0 verification pending.
 M3 | AUDIT_PENDING | 2026-12-01 | - | Injector is present as an untracked worktree file; verification pending.
-M4 | AUDIT_PENDING | 2026-12-01 | - | Tray/UI changes are uncommitted; build and runtime verification pending.
-M4b | NOT_STARTED | 2026-12-01 | - | Security hardening not yet audited or implemented.
+M4 | AUDIT_PENDING | 2026-12-03 | - | `npm run tauri dev` launched the UI; accessibility inspection confirmed the main window, QR, waiting status, mode controls, Reset Token, and Quick Test. Closing the main window hid it while the app stayed running; launching the executable again restored the existing main window, with no second main window observed. System-tray menu contents/actions remain unverified because no safe tray-menu surface was available through UI inspection.
+M4b | NOT_STARTED | 2026-12-03 | - | Security hardening not yet audited or implemented. Runtime inspection again showed a 6-character session token, below the required minimum of 8; fix and test only in M4b.
 M5 | NOT_STARTED | 2026-12-01 | - | Installer and LAN picker not started.
 v0.1.0 manual gate | NOT_STARTED | 2026-12-01 | - | Requires user real-world testing after M5.
-M6 | NOT_STARTED | 2026-12-01 | - | Font installer not started; plan now requires verified SIL OFL/GPL packs, bundled license/author files, official KaGaPa link, and local ZIP/TTF import. No root LICENSE is present, so Sanchaya remains oracle-only unless licensing is explicitly changed.
+M6 | NOT_STARTED | 2026-12-01 | - | Font installer not started; plan requires verified SIL OFL/GPL packs, bundled license/author files, official KaGaPa link, and local ZIP/TTF import. Project and Rust crates are now GPL-3.0-or-later; Sanchaya mapping reuse requires attribution and GPL compliance.
 M7 | NOT_STARTED | 2026-12-01 | - | Low-latency sender client not started.
 Legacy English decision gate | NOT_STARTED | 2026-12-01 | - | Requires user decision before M9/M8.
 M9+M8 | NOT_STARTED | 2026-12-01 | - | Kanglish layer and offline PC voice not started.
