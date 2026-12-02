@@ -5,7 +5,8 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "allow-get-server-info",
-    "allow-set-input-mode"
+    "allow-get-connection-info",
+    "allow-set-output-mode",
+    "allow-reset-session-token"
   ]
 }

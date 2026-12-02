@@ -388,11 +388,12 @@
           socket.addEventListener("open", () => {
             setConnection(true, "Connected");
             notice.textContent = "";
+            sendEdit();
           });
           socket.addEventListener("message", (event) => {
             try {
               const message = JSON.parse(event.data);
-              if (message.type === "mode" && (message.mode === "unicode" || message.mode === "nudi")) {
+              if ((message.type === "mode_sync" || message.type === "mode") && (message.mode === "unicode" || message.mode === "nudi")) {
                 encodingMode.textContent = message.mode === "nudi" ? "Nudi" : "Unicode";
               }
             } catch (error) {
@@ -438,14 +439,25 @@
         }
 
         function chooseTypingMode(mode) {
+          if (mode === typingMode) return;
+          if (mode === "draft" && typingMode === "live") {
+            editor.value = "";
+            lastSentText = "";
+            updateCount();
+          }
           typingMode = mode;
           const live = mode === "live";
           liveButton.setAttribute("aria-pressed", String(live));
           draftButton.setAttribute("aria-pressed", String(!live));
           composerTitle.textContent = live ? "Live text" : "Draft";
           sendButton.hidden = live;
-          if (live) lastSentText = editor.value;
-          notice.textContent = "";
+          if (live) {
+            lastSentText = "";
+            sendEdit();
+            notice.textContent = "";
+          } else if (editor.value.length === 0) {
+            notice.textContent = "Live text is already on the PC. Start a fresh draft.";
+          }
         }
 
         editor.addEventListener("input", () => {
@@ -466,24 +478,25 @@
         document.querySelectorAll("[data-action]").forEach((button) => {
           button.addEventListener("click", () => {
             const action = button.dataset.action;
-            let start = editor.selectionStart;
-            let end = editor.selectionEnd;
             if (action === "clear") {
               editor.value = "";
-              start = 0;
-            } else if (action === "backspace") {
-              if (start === end && start > 0) {
-                const previous = Array.from(editor.value.slice(0, start)).pop() || "";
-                start -= previous.length;
-              }
-              editor.value = editor.value.slice(0, start) + editor.value.slice(end);
+              lastSentText = "";
+              notice.textContent = typingMode === "live"
+                ? "Composer cleared. Text already sent to the PC stays there."
+                : "Draft cleared.";
             } else {
-              const inserted = action === "space" ? " " : "\n";
-              editor.value = editor.value.slice(0, start) + inserted + editor.value.slice(end);
-              start += inserted.length;
+              if (action === "backspace") {
+                editor.value = Array.from(editor.value).slice(0, -1).join("");
+              } else {
+                editor.value += action === "space" ? " " : "\n";
+              }
+              if (typingMode === "live") {
+                if (send({ type: "action", action })) lastSentText = editor.value;
+                else sendEdit();
+              }
             }
-            editor.setSelectionRange(start, start);
-            editor.dispatchEvent(new Event("input", { bubbles: true }));
+            updateCount();
+            editor.setSelectionRange(editor.value.length, editor.value.length);
             editor.focus();
           });
         });
