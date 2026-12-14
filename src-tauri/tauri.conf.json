@@ -1,7 +1,7 @@
 {
   "$schema": "./gen/schemas/desktop-schema.json",
   "productName": "Mathadu Mallige",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.mathadumallige.desktop",
   "build": {
     "devUrl": "http://localhost:5173",
@@ -18,15 +18,46 @@
         "height": 640,
         "minWidth": 640,
         "minHeight": 480,
-        "center": true
+        "center": true,
+        "decorations": false,
+        "shadow": true,
+        "transparent": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https://ipc.localhost https://*.vercel.app wss://*.vercel.app https://mallige.linkpc.net wss://mallige.linkpc.net",
       "freezePrototype": true
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": "all",
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "wix": {
+        "upgradeCode": "8c1bbbd1-67ce-520d-8903-f918ca06c962"
+      }
+    },
+    "resources": {
+      "../ml/data/kannada_32district_lexicon.db": "speech/kannada_32district_lexicon.db",
+      "../ml/data/kannada_ai_suite.db": "speech/kannada_ai_suite.db",
+      "../ml/data/external/ATTRIBUTION.md": "speech/ATTRIBUTION.md",
+      "../ml/kaggle_output/export/kannada-asr-int8/decoder_model_quantized.onnx": "speech/kannada-asr-int8/decoder_model_quantized.onnx",
+      "../ml/kaggle_output/export/kannada-asr-int8/decoder_with_past_model_quantized.onnx": "speech/kannada-asr-int8/decoder_with_past_model_quantized.onnx",
+      "../ml/kaggle_output/export/kannada-asr-int8/encoder_model_quantized.onnx": "speech/kannada-asr-int8/encoder_model_quantized.onnx",
+      "../ml/kaggle_output/export/kannada-asr-int8/tokenizer.json": "speech/kannada-asr-int8/tokenizer.json",
+      "../ml/kaggle_output/export/kannada-asr-int8/prompt_tokens.json": "speech/kannada-asr-int8/prompt_tokens.json"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }
