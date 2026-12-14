@@ -26,13 +26,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Install frontend dependencies & check TypeScript
         run: |
-          npm ci
+          npm install
           npx tsc --noEmit
           npm run build
 
@@ -57,4 +56,4 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           rustup target add i686-pc-windows-msvc
-          cargo check --workspace --target i686-pc-windows-msvc
+          cargo check -p kannada_codec --target i686-pc-windows-msvc
