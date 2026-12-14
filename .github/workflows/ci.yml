@@ -36,6 +36,20 @@ jobs:
           npx tsc --noEmit
           npm run build
 
+      - name: Create placeholder resource files for Tauri build script
+        shell: bash
+        run: |
+          mkdir -p ml/data/external ml/kaggle_output/export/kannada-asr-int8
+          touch \
+            ml/data/kannada_32district_lexicon.db \
+            ml/data/kannada_ai_suite.db \
+            ml/data/external/ATTRIBUTION.md \
+            ml/kaggle_output/export/kannada-asr-int8/decoder_model_quantized.onnx \
+            ml/kaggle_output/export/kannada-asr-int8/decoder_with_past_model_quantized.onnx \
+            ml/kaggle_output/export/kannada-asr-int8/encoder_model_quantized.onnx \
+            ml/kaggle_output/export/kannada-asr-int8/tokenizer.json \
+            ml/kaggle_output/export/kannada-asr-int8/prompt_tokens.json
+
       - name: Run Rust workspace tests
         run: cargo test --workspace
 
