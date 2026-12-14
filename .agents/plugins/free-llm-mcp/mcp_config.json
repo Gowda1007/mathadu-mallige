@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "free-llm": {
+      "command": "node",
+      "args": [
+        "c:/Users/Nithyananda/Desktop/mathadu-mallige/.agents/plugins/free-llm-mcp/server.mjs"
+      ],
+      "env": {
+        "WORKSPACE_DIR": "c:/Users/Nithyananda/Desktop/mathadu-mallige"
+      }
+    }
+  }
+}

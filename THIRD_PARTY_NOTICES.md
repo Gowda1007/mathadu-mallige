@@ -21,10 +21,14 @@ this material.
 ## Sanchaya Kannada Font Converter
 
 - **Project:** [sanchaya/kannada-font-converter](https://github.com/sanchaya/kannada-font-converter)
-- **License:** [GPL-3.0](https://github.com/sanchaya/kannada-font-converter/blob/main/LICENSE)
+- **License:** [GPL-3.0-or-later](https://github.com/sanchaya/kannada-font-converter/blob/main/LICENSE)
 
-Some Nudi/Baraha mapping behavior in the codec is adapted from this project.
-The Mathadu Mallige project is licensed under GPL-3.0-or-later; retain this
-upstream attribution and comply with the applicable GPL terms when distributing
-derived material. See the relevant source comments for the mapping scope.
+All 16 legacy Kannada font pivot tables (`Nudi / Baraha`, `Nudi Bi`, `Prakashak`,
+`Akruti Mono`, `Akruti Bi`, `SriLipi KAN-850`, `SriLipi 850`, `Shree Deccan`,
+`Surabhi KND`, `Surabhi KN`, `ISM KNTT-Nandi`, `ISM KNB TT-Nandi`, `Dharma ILs`,
+`Janna Mono`, `Suchi Kan`, and `WinKey KanEng`) in `crates/kannada_codec/src/sanchaya_maps.rs`
+and the pivot substitution logic in `crates/kannada_codec/src/lib.rs` are adapted
+from `sanchaya/kannada-font-converter` under GPL-3.0-or-later. Retain this
+upstream attribution and comply with the GNU GPL v3.0+ terms when distributing
+derived material.
 
