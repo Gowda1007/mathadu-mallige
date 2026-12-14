@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="kn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mathadu Mallige — ASR &amp; 32-District AI Test Server</title>
+  <style>
+    :root {
+      --bg: #0e1118;
+      --card: #171b24;
+      --border: #2a3040;
+      --text: #eef2f8;
+      --muted: #98a2b3;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 22px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .sub { color: var(--muted); font-size: 0.88rem; margin-top: 4px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, input, textarea, button {
+      background: #10141d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+    }
+    button { cursor: pointer; background: #212736; }
+    button.primary { background: var(--accent); color: #07121b; border-color: var(--accent); font-weight: 600; }
+    button:hover { border-color: var(--accent); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+    .box {
+      background: #11151e;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      min-height: 60px;
+      white-space: pre-wrap;
+    }
+    .label { font-size: 0.75rem; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+    .pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: #202636;
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: #bae6fd;
+    }
+    audio { width: 100%; height: 36px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Mathadu Mallige — INT8 ONNX ASR &amp; 32-District AI Test UI</h1>
+      <div class="sub" id="statusLine">Connecting to local server...</div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label>Mode:
+          <select id="modeSel">
+            <option value="unprompted">unprompted</option>
+            <option value="casual">casual (32-district dialect)</option>
+            <option value="formal">formal (govt/office)</option>
+            <option value="kanglish">kanglish</option>
+          </select>
+        </label>
+        <label>District Bias:
+          <select id="distSel"><option value="">Auto / None</option></select>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <strong>1. Test Against Held-Out Benchmark (827 Unseen Clips)</strong>
+        <div class="row">
+          <select id="benchSel" style="max-width:420px;" onchange="onBenchSelect()"></select>
+          <button class="primary" onclick="runBench()">Transcribe Clip</button>
+          <button onclick="runBatchCompare()">Batch Compare (5 clips)</button>
+        </div>
+      </div>
+      <audio id="benchAudio" controls></audio>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <strong>2. Test Live Mic or Upload WAV</strong>
+        <div class="row">
+          <input type="file" id="wavInput" accept=".wav,audio/wav" />
+          <button class="primary" onclick="runUpload()">Transcribe WAV</button>
+          <button id="recBtn" onclick="toggleMic()">Record Mic</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-bottom:10px;" id="metricsRow"></div>
+      <div class="grid2">
+        <div>
+          <div class="label">Raw INT8 ONNX ASR Output</div>
+          <div class="box" id="rawOut">—</div>
+        </div>
+        <div>
+          <div class="label">Dialect-Safe Spellchecked Output</div>
+          <div class="box" id="corrOut">—</div>
+        </div>
+      </div>
+      <div class="grid2" style="margin-top:12px;">
+        <div>
+          <div class="label">Reference Transcript (Benchmark)</div>
+          <div class="box" id="refOut">—</div>
+        </div>
+        <div>
+          <div class="label">32-District Lexicon &amp; Alar Context</div>
+          <div class="box" id="ragOut">—</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>3. Side-by-Side Comparison Log (Original vs. Transcribed)</strong>
+      <div id="compareLog" style="display:grid; gap:10px; margin-top:10px;"></div>
+    </div>
+
+    <div class="card">
+      <strong>4. Live Spellcheck &amp; Dictionary Tester</strong>
+      <div class="row" style="margin-top:8px;">
+        <input id="spellTxt" style="flex:1; min-width:260px;" placeholder="Type Kannada or Kanglish sentence to test spellcheck & Alar lookup..." />
+        <button class="primary" onclick="runSpellcheck()">Check Text</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let benchSamples = [];
+    let mediaRec = null, chunks = [], recording = false;
+
+    async function init() {
+      const res = await fetch("/api/info");
+      const data = await res.json();
+      document.getElementById("statusLine").textContent =
+        `Model ready: ${data.model_dir} | Districts: ${data.districts.length} | Benchmark clips: ${data.bench_total}`;
+
+      const dSel = document.getElementById("distSel");
+      data.districts.forEach(d => {
+        const o = document.createElement("option");
+        o.value = d; o.textContent = d;
+        dSel.appendChild(o);
+      });
+
+      benchSamples = data.bench_samples || [];
+      const bSel = document.getElementById("benchSel");
+      benchSamples.forEach(b => {
+        const o = document.createElement("option");
+        o.value = b.idx;
+        o.textContent = `#${b.idx} | ${b.district || b.source} (${b.duration_sec}s) — ${b.ref.slice(0, 40)}...`;
+        bSel.appendChild(o);
+      });
+      onBenchSelect();
+    }
+
+    function onBenchSelect() {
+      const idx = document.getElementById("benchSel").value;
+      if (idx !== "") document.getElementById("benchAudio").src = `/api/bench_audio?idx=${idx}`;
+    }
+
+    function showResult(d) {
+      document.getElementById("rawOut").textContent = d.raw_asr ?? "—";
+      document.getElementById("corrOut").textContent = d.corrected ?? "—";
+      document.getElementById("refOut").textContent = d.ref || "—";
+      document.getElementById("ragOut").textContent = d.rag_context || "—";
+      const pills = [];
+      if (d.latency_ms !== undefined) pills.push(`<span class="pill">Latency: ${d.latency_ms} ms (${d.audio_sec}s audio)</span>`);
+      if (d.wer !== null && d.wer !== undefined) pills.push(`<span class="pill">WER: ${(d.wer * 100).toFixed(1)}%</span>`);
+      if (d.cer !== null && d.cer !== undefined) pills.push(`<span class="pill">CER: ${(d.cer * 100).toFixed(1)}%</span>`);
+      if (d.issues && d.issues.length) pills.push(`<span class="pill">Spell Issues: ${d.issues.length}</span>`);
+      document.getElementById("metricsRow").innerHTML = pills.join(" ");
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    function appendCompareRow(idx, d) {
+      const log = document.getElementById("compareLog");
+      const div = document.createElement("div");
+      div.className = "box";
+      div.innerHTML = `<div style="font-size:0.78rem; color:#98a2b3; margin-bottom:4px;">Clip #${esc(idx)} | mode=${esc(d.mode)} | WER=${d.wer!==null&&d.wer!==undefined?(d.wer*100).toFixed(1)+'%':'—'} | CER=${d.cer!==null&&d.cer!==undefined?(d.cer*100).toFixed(1)+'%':'—'} | ${esc(d.latency_ms)} ms</div>` +
+        `<div><strong>ORIGINAL:</strong> ${esc(d.ref || "—")}</div>` +
+        `<div style="margin-top:4px; color:#bae6fd;"><strong>TRANSCRIBED:</strong> ${esc(d.corrected || d.raw_asr || "—")}</div>`;
+      log.prepend(div);
+    }
+
+    async function runBench() {
+      const idx = document.getElementById("benchSel").value;
+      const mode = document.getElementById("modeSel").value;
+      const dist = encodeURIComponent(document.getElementById("distSel").value);
+      document.getElementById("rawOut").textContent = "Running INT8 ONNX...";
+      const res = await fetch(`/api/transcribe?mode=${mode}&district=${dist}&bench_idx=${idx}`, { method: "POST" });
+      const d = await res.json();
+      showResult(d);
+      appendCompareRow(idx, d);
+    }
+
+    async function runBatchCompare() {
+      const sel = document.getElementById("benchSel");
+      const start = Math.max(0, sel.selectedIndex);
+      const mode = document.getElementById("modeSel").value;
+      const dist = encodeURIComponent(document.getElementById("distSel").value);
+      for (let i = start; i < Math.min(start + 5, benchSamples.length); i++) {
+        const idx = benchSamples[i].idx;
+        document.getElementById("rawOut").textContent = `Running clip #${idx}...`;
+        const res = await fetch(`/api/transcribe?mode=${mode}&district=${dist}&bench_idx=${idx}`, { method: "POST" });
+        const d = await res.json();
+        showResult(d);
+        appendCompareRow(idx, d);
+      }
+    }
+
+    async function runUpload() {
+      const f = document.getElementById("wavInput").files[0];
+      if (!f) return alert("Select a WAV file first.");
+      const mode = document.getElementById("modeSel").value;
+      const dist = encodeURIComponent(document.getElementById("distSel").value);
+      document.getElementById("rawOut").textContent = "Running INT8 ONNX...";
+      const res = await fetch(`/api/transcribe?mode=${mode}&district=${dist}`, { method: "POST", body: await f.arrayBuffer() });
+      showResult(await res.json());
+    }
+
+    async function runSpellcheck() {
+      const text = document.getElementById("spellTxt").value;
+      const district = document.getElementById("distSel").value;
+      const res = await fetch("/api/spellcheck", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, district })
+      });
+      const d = await res.json();
+      showResult({ raw_asr: text, corrected: d.corrected, issues: d.issues, rag_context: d.rag_context });
+    }
+
+    async function toggleMic() {
+      const btn = document.getElementById("recBtn");
+      if (!recording) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const ctx = new AudioContext({ sampleRate: 16000 });
+        const src = ctx.createMediaStreamSource(stream);
+        const proc = ctx.createScriptProcessor(4096, 1, 1);
+        chunks = [];
+        proc.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        src.connect(proc); proc.connect(ctx.destination);
+        mediaRec = { stream, ctx, proc };
+        recording = true;
+        btn.textContent = "Stop & Transcribe";
+      } else {
+        recording = false;
+        btn.textContent = "Record Mic";
+        mediaRec.proc.disconnect();
+        mediaRec.stream.getTracks().forEach(t => t.stop());
+        const wav = encodeWav(chunks, 16000);
+        await mediaRec.ctx.close();
+        const mode = document.getElementById("modeSel").value;
+        const dist = encodeURIComponent(document.getElementById("distSel").value);
+        document.getElementById("rawOut").textContent = "Running INT8 ONNX...";
+        const res = await fetch(`/api/transcribe?mode=${mode}&district=${dist}`, { method: "POST", body: wav });
+        showResult(await res.json());
+      }
+    }
+
+    function encodeWav(floatChunks, sr) {
+      const len = floatChunks.reduce((s, c) => s + c.length, 0);
+      const buf = new ArrayBuffer(44 + len * 2);
+      const v = new DataView(buf);
+      const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+      writeStr(0, "RIFF"); v.setUint32(4, 36 + len * 2, true); writeStr(8, "WAVE");
+      writeStr(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+      v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true); writeStr(36, "data"); v.setUint32(40, len * 2, true);
+      let off = 44;
+      for (const c of floatChunks) {
+        for (let i = 0; i < c.length; i++) {
+          const s = Math.max(-1, Math.min(1, c[i]));
+          v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          off += 2;
+        }
+      }
+      return buf;
+    }
+
+    init();
+  </script>
+</body>
+</html>

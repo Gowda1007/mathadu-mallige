@@ -1,0 +1,15 @@
+{
+  "id": "nithyanandagowdahg/mathadu-mallige-kannada-asr",
+  "title": "Mathadu Mallige Kannada ASR",
+  "code_file": "kaggle_export_recovery.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
