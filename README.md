@@ -1,56 +1,56 @@
-# Mathadu Mallige
+# Mathadu Mallige · ಮಾತಾಡು ಮಲ್ಲಿಗೆ
 
-Mathadu Mallige is an offline Windows desktop bridge built with Tauri 2. The
-Rust workspace keeps the deterministic Kannada codec independent from the
-desktop shell.
+> **Speak Freely in Kannada.** · **ಸ್ವಚ್ಛಂದವಾಗಿ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.**
 
-> **Development status:** This project is in early development. Some milestones
-> and runtime/security checks are still pending; there is no stable release yet.
+Mathadu Mallige is an offline cross-OS Kannada voice & typing bridge built with Tauri 2 (Windows 10/11, macOS, and Linux). The Rust workspace keeps the deterministic Kannada codec (`Unicode ↔ Nudi / Legacy`) independent from the desktop shell.
+
+> **Development status:** `v0.1.1` (`v1.0.0` pre-release). Windows `.msi` and NSIS `.exe` installers bundle the fine-tuned `kannada-asr-int8` ONNX model (`src-tauri/src/asr.rs`), 32-district lexicon/AI SQLite DBs, and Next.js cross-network phone relay (`phone-qr-web/`).
+
+## Benchmark Results (Unprompted, 827 Held-Out Clips Across 32 Districts)
+
+From [ml/kaggle_output/multi_accent_unprompted.json](./ml/kaggle_output/multi_accent_unprompted.json):
+
+| Model | WER | CER |
+|---|---|---|
+| Baseline `vasista22/whisper-kannada-small` | `0.7450` | `0.5425` |
+| **Fine-tuned `kannada-asr-int8` (`unprompted`)** | **`0.6725`** (`-9.73%`) | **`0.4573`** (`-15.70%`) |
+
+On `10` unseen external OpenSLR-79 clips (`standard_read`, `max_tokens=96` pilot), `unprompted` measured `WER 0.5085 / CER 0.2564` (long-sentence cutoff fixed to `256` tokens in `asr.rs` and `ml/asr_test_server.py`).
+
+## Key Features
+
+- **Minimal Frameless UI & Floating Pill:** Custom glassmorphic Minimize, Hide-to-Tray, and Close controls, speak-to-test (`"ಮಾತಾಡಿ ✓"`) auto-collapse into an always-on-top Floating Pill, and 3 logo-anchored animations (**Bloom**, **Waves**, **Halo**).
+- **Karnataka Flower Themes & Flower Rain:** 5 distinct flower palettes (**Mallige**, **Sampige**, **Sevantige**, **Kanakaambara**, **Neelambari**) plus **Seasonal** auto-match, Light/Dark/System themes, dynamic theme-tinted tray/window badges with constant white Mallige petals, and a click-through **Flower Rain** screen overlay during speech/typing.
+- **Strict Bilingual UI (English & ಕನ್ನಡ):** Defaults to system language, auto-installs **Noto Sans Kannada** if missing when Kannada is chosen, and enforces 100% EN/KN key coverage + Kannada script validation via `scripts/check-i18n.mjs` at build time.
+- **Phone QR Bridge & PC Mic:** Embedded LAN HTTP/WebSocket composer (`mobile.html`) with live streaming, plus PC Mic support with automatic WebView2 denial recovery (`clear_denied_webview_mic_pref`) and non-blocking OS Mic Settings launch.
+- **All Nudi Versions, Word/DTP Guard & Hand Typing:** Supports Unicode Kannada, Nudi 01e/4.x, Nudi 5.0/6.0, Baraha, and 15 Sanchaya pivot fonts; detects active Word/DTP apps (`app_context.rs`) for automatic safe Paste Mode; includes **Phonetic (Kanglish)**, **KaGaPa**, and **InScript** hand-typing layouts (`typing_engine.rs`), a **Nudi ↔ Unicode** converter with speech playback, and background OTA release checks.
 
 ## Workspace
 
-- `src/` — React and TypeScript desktop connection screen and input-mode control.
-- `src-tauri/` — Tauri 2 desktop application and embedded phone page/LAN server.
-- `crates/kannada_codec/` — standalone Unicode and legacy Nudi converter.
+- `src/` — React + TypeScript desktop UI, strict EN/KN i18n (`src/i18n.ts`), flower themes (`src/style.css`), and click-through `PetalsOverlay`.
+- `scripts/check-i18n.mjs` — Build gate verifying every English key has a valid Kannada-script translation.
+- `src-tauri/` — Tauri 2 desktop shell, offline INT8 ONNX ASR (`asr.rs`), LAN bridge (`server.rs`), injector (`injector.rs`), font manager (`fonts.rs`), app/keyboard context (`app_context.rs`), typing engine (`typing_engine.rs`), and speech traits (`speech.rs`).
+- `crates/kannada_codec/` — Standalone deterministic Unicode ↔ Nudi/Legacy & Kanglish converter.
+- `phone-qr-web/` — Optional Next.js + Upstash Redis cross-network phone microphone relay for Vercel.
+- `ml/` — Data alignment, 32-district lexicon/grammar suite, Kaggle LoRA trainer, and local INT8 ONNX test server (`asr_test_server.py`).
 
-## Development
+> **Clean-clone build note:** `ml/data/` (SQLite lexicon/suite DBs) and `ml/kaggle_output/export/kannada-asr-int8/` (ONNX weights) are gitignored. Place those assets locally before running `npm run tauri build` (since `tauri.conf.json` bundles them as resources).
 
-Install the frontend dependencies and start the desktop app:
+## Development & Build
 
 ```powershell
 npm install
-npm run tauri dev
+npm run build        # runs scripts/check-i18n.mjs, tsc, and vite build
+cargo test --workspace
+npm run tauri build  # packages .exe, .msi, and NSIS setup
 ```
 
-The desktop window starts a local HTTP/WebSocket server and displays a QR code.
-Scan it from a phone on the same Wi-Fi network to open the embedded Kannada
-composer. Focus the PC application where you want text entered before using the
-phone. Unicode mode sends UTF-16 input; Legacy Nudi mode converts text with the
-local codec, maps the CP1252 C1 range explicitly, and sends glyphs through
-Win32 `SendInput` using Unicode input events. The target application must accept
-simulated keyboard input; elevated applications may reject input from a
-non-elevated bridge.
+For Windows 32-bit targets, build natively with `--target i686-pc-windows-msvc` (with `rustup target add i686-pc-windows-msvc`).
 
-Run the codec tests with `cargo test -p kannada_codec`. Run the desktop/server
-checks with `cargo test -p mathadu-mallige`.
+## Contributing & Security
 
-## Contributing
-
-Contributions and bug reports are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md)
-and our [Code of Conduct](./CODE_OF_CONDUCT.md) before participating. Please use
-synthetic examples only: never include dictated text, pairing tokens, private
-IP addresses, or other sensitive information in issues, pull requests,
-screenshots, or logs.
-
-## Security
-
-This project has not completed its security-hardening milestone. Do not use it
-with sensitive content or assume it has been security-audited. See
-[SECURITY.md](./SECURITY.md) for private vulnerability reporting.
+Contributions and bug reports are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md), [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md), and [SECURITY.md](./SECURITY.md) before participating. Never include dictated text, pairing tokens, or private IP addresses in issues or logs.
 
 ## License
 
-Mathadu Mallige and its Rust workspace crates are licensed under
-GPL-3.0-or-later. See [LICENSE](./LICENSE). Third-party mapping data and
-adapted material retain their own attribution and license terms; see
-[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+Mathadu Mallige and its Rust workspace crates are licensed under **GPL-3.0-or-later**. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

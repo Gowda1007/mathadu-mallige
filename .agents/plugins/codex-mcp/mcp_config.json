@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "codex": {
+      "command": "node",
+      "args": [
+        "c:/Users/Nithyananda/Desktop/mathadu-mallige/.agents/plugins/codex-mcp/server.mjs"
+      ],
+      "env": {
+        "WORKSPACE_DIR": "c:/Users/Nithyananda/Desktop/mathadu-mallige",
+        "CODEX_BIN": "C:\\Users\\Nithyananda\\AppData\\Roaming\\npm\\codex.cmd"
+      }
+    }
+  }
+}

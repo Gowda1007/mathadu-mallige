@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "agent-harness": {
+      "command": "python",
+      "args": [
+        ".agents/mcp_server/server.py"
+      ]
+    }
+  },
+  "_optionalCommunityTemplates": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "note": "High token risk if reading whole directories; prefer built-in targeted file reads."
+    },
+    "context7": {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp"],
+      "note": "Medium token overhead from doc snippets; disable in Low-Credit Mode."
+    },
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"],
+      "note": "High RAM/CPU overhead (spawns headless Chrome); disable in Low-Resource Mode."
+    }
+  }
+}
