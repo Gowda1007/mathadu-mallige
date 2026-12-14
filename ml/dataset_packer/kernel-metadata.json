@@ -1,0 +1,15 @@
+{
+  "id": "nithyanandagowdahg/mathadu-mallige-kannada-shard-packer",
+  "title": "Mathadu Mallige Kannada Shard Packer",
+  "code_file": "pack_kannada_shards.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
