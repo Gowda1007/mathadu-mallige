@@ -7,7 +7,7 @@
     <title>Mathadu Mallige — Kannada voice bridge</title>
     <style>
       :root {
-        color-scheme: light;
+        color-scheme: light dark;
         font-family: "Nirmala UI", "Noto Sans Kannada", system-ui, sans-serif;
         background: #edf2eb;
         color: #173a35;
@@ -21,6 +21,27 @@
         --paper: #fbfcf8;
         --muted: #64746d;
         --line: #d8e2d9;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ink: #eef5f1;
+          --green: #34d399;
+          --green-dark: #10b981;
+          --paper: #131f1c;
+          --muted: #98aba3;
+          --line: rgba(238, 245, 241, 0.12);
+        }
+        body {
+          background:
+            radial-gradient(ellipse at 50% -18%, rgba(251, 191, 36, 0.1), transparent 44%),
+            #0b1210;
+          color: var(--ink);
+        }
+        .quick-actions button {
+          background: #192925;
+          color: #eef5f1;
+        }
       }
 
       * { box-sizing: border-box; }
@@ -296,7 +317,18 @@
     <main class="page">
       <header class="topline">
         <div class="brand">
-          <div class="mark" aria-hidden="true">ಮ</div>
+          <div class="mark" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 32 32">
+              <ellipse cx="16" cy="7.5" rx="3.2" ry="6.2" fill="#ffffff" opacity="0.95" transform="rotate(0 16 16)"/>
+              <ellipse cx="16" cy="7.5" rx="3.2" ry="6.2" fill="#ffffff" opacity="0.95" transform="rotate(51 16 16)"/>
+              <ellipse cx="16" cy="7.5" rx="3.2" ry="6.2" fill="#ffffff" opacity="0.95" transform="rotate(102 16 16)"/>
+              <ellipse cx="16" cy="7.5" rx="3.2" ry="6.2" fill="#ffffff" opacity="0.95" transform="rotate(153 16 16)"/>
+              <ellipse cx="16" cy="7.5" rx="3.2" ry="6.2" fill="#ffffff" opacity="0.95" transform="rotate(204 16 16)"/>
+              <ellipse cx="16" cy="7.5" rx="3.2" ry="6.2" fill="#ffffff" opacity="0.95" transform="rotate(255 16 16)"/>
+              <ellipse cx="16" cy="7.5" rx="3.2" ry="6.2" fill="#ffffff" opacity="0.95" transform="rotate(306 16 16)"/>
+              <circle cx="16" cy="16" r="3.6" fill="#eab308"/>
+            </svg>
+          </div>
           <div>
             <p class="brand-name">ಮಾತಾಡು ಮಲ್ಲಿಗೆ</p>
             <p class="brand-subtitle">Kannada voice bridge</p>
@@ -310,7 +342,7 @@
 
       <section class="intro">
         <h1>Speak in Kannada.<br />Type on your PC.</h1>
-        <p>Use Gboard voice typing or your Kannada keyboard. Your text stays on this network.</p>
+        <p>Speak something in Kannada to test — once your first phrase types, your PC collapses into the Floating Pill.</p>
       </section>
 
       <div class="mode-row">
@@ -333,6 +365,10 @@
           <button type="button" data-action="space" aria-label="Insert a space">Space</button>
           <button type="button" data-action="enter" aria-label="Insert a new line">Enter</button>
           <button type="button" data-action="backspace" aria-label="Delete one character">Backspace</button>
+          <button type="button" data-punct="." aria-label="Insert period">.</button>
+          <button type="button" data-punct="," aria-label="Insert comma">,</button>
+          <button type="button" data-punct="?" aria-label="Insert question mark">?</button>
+          <button type="button" data-punct="!" aria-label="Insert exclamation">!</button>
           <button type="button" data-action="clear">Clear</button>
         </div>
       </section>
@@ -470,6 +506,22 @@
         editor.addEventListener("compositionend", () => {
           isComposing = false;
           sendEdit();
+        });
+
+        document.querySelectorAll("[data-punct]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const p = btn.getAttribute("data-punct") || "";
+            if (!p) return;
+            if (typingMode === "live") {
+              send({ type: "edit", start: editor.value.length, deleteCount: 0, insert: p });
+              editor.value += p;
+              lastSentText = editor.value;
+            } else {
+              editor.value += p;
+            }
+            updateCount();
+            editor.focus();
+          });
         });
 
         liveButton.addEventListener("click", () => chooseTypingMode("live"));

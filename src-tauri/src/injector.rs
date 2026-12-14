@@ -1,4 +1,6 @@
+use crate::keymaps::{self, CustomKeymap};
 use crate::server::InputMode;
+use kannada_codec::LegacyFont;
 
 const CP1252_C1_GLYPHS: [char; 32] = [
     '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
@@ -23,25 +25,86 @@ pub enum Key {
     Backspace,
 }
 
-fn text_for_mode(text: &str, mode: InputMode) -> String {
+pub fn encode_text_for_mode(
+    text: &str,
+    mode: InputMode,
+    font_id: &str,
+    custom_keymaps: &[CustomKeymap],
+) -> String {
     match mode {
         InputMode::Unicode => text.to_owned(),
-        InputMode::Nudi => kannada_codec::unicode_to_nudi(text),
+        InputMode::Nudi => {
+            if let Some(custom) = custom_keymaps.iter().find(|k| k.id == font_id) {
+                keymaps::convert_with_custom_keymap(text, custom)
+            } else {
+                let font = LegacyFont::from_id(font_id).unwrap_or(LegacyFont::Nudi);
+                kannada_codec::unicode_to_legacy(text, font)
+            }
+        }
     }
 }
 
-pub fn inject_text(text: &str, mode: InputMode) -> Result<(), String> {
-    let encoded = text_for_mode(text, mode);
+pub fn inject_text_with_options(
+    text: &str,
+    mode: InputMode,
+    font_id: &str,
+    custom_keymaps: &[CustomKeymap],
+    paste_fallback: bool,
+) -> Result<(), String> {
+    let ctx = crate::app_context::current_app_context();
+    let effective_mode = if ctx.is_legacy_dtp {
+        InputMode::Nudi
+    } else if !ctx.is_word_or_dtp && ctx.recommended_mode == "unicode" {
+        InputMode::Unicode
+    } else {
+        mode
+    };
+    let effective_font_id = if effective_mode == InputMode::Nudi && (font_id.is_empty() || font_id == "nudi") {
+        ctx.recommended_font_id.as_str()
+    } else {
+        font_id
+    };
+
+    let encoded = encode_text_for_mode(text, effective_mode, effective_font_id, custom_keymaps);
+    let effective_paste = paste_fallback || (effective_mode == InputMode::Nudi && ctx.is_word_or_dtp);
 
     #[cfg(windows)]
     {
-        windows_impl::inject_text(&encoded, mode)
+        if effective_paste {
+            let mapped: String = if effective_mode == InputMode::Nudi {
+                encoded.chars().map(legacy_glyph).collect()
+            } else {
+                encoded
+            };
+            windows_impl::inject_via_paste(&mapped)
+        } else {
+            windows_impl::inject_text(&encoded, effective_mode)
+        }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = encoded;
-        Err("SendInput is available only on Windows".into())
+        let _ = paste_fallback;
+        let mapped: String = if effective_mode == InputMode::Nudi {
+            encoded.chars().map(legacy_glyph).collect()
+        } else {
+            encoded
+        };
+        macos_impl::inject_text(&mapped)
+    }
+
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let mapped: String = if mode == InputMode::Nudi {
+            encoded.chars().map(legacy_glyph).collect()
+        } else {
+            encoded
+        };
+        if paste_fallback {
+            linux_impl::inject_via_paste(&mapped)
+        } else {
+            linux_impl::inject_text(&mapped)
+        }
     }
 }
 
@@ -51,10 +114,14 @@ pub fn inject_key(key: Key) -> Result<(), String> {
         windows_impl::inject_key(key)
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = key;
-        Err("SendInput is available only on Windows".into())
+        macos_impl::inject_key(key)
+    }
+
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        linux_impl::inject_key(key)
     }
 }
 
@@ -70,8 +137,10 @@ pub fn inject_repeated_key(key: Key, count: usize) -> Result<(), String> {
 
     #[cfg(not(windows))]
     {
-        let _ = (key, count);
-        Err("SendInput is available only on Windows".into())
+        for _ in 0..count {
+            inject_key(key)?;
+        }
+        Ok(())
     }
 }
 
@@ -80,10 +149,20 @@ mod windows_impl {
     use super::{legacy_glyph, Key};
     use crate::server::InputMode;
     use std::mem::size_of;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_RETURN, VK_SPACE,
+    use windows::Win32::{
+        Foundation::{HANDLE, HGLOBAL},
+        System::{
+            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+            Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
+        },
+        UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+            KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_RETURN,
+            VK_SPACE, VK_V,
+        },
     };
+
+    const CF_UNICODETEXT: u32 = 13;
 
     pub(super) fn inject_text(text: &str, mode: InputMode) -> Result<(), String> {
         if text.is_empty() {
@@ -95,6 +174,85 @@ mod windows_impl {
             InputMode::Nudi => legacy_inputs(text)?,
         };
         send_inputs(&inputs)
+    }
+
+    pub(super) fn inject_via_paste(text: &str) -> Result<(), String> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let byte_len = utf16.len() * size_of::<u16>();
+
+        unsafe {
+            OpenClipboard(None).map_err(|_| "Could not open Windows clipboard".to_owned())?;
+            let _ = EmptyClipboard();
+            let hmem: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, byte_len).map_err(|_| {
+                let _ = CloseClipboard();
+                "GlobalAlloc failed for clipboard".to_owned()
+            })?;
+            let ptr = GlobalLock(hmem) as *mut u16;
+            if ptr.is_null() {
+                let _ = CloseClipboard();
+                return Err("GlobalLock failed for clipboard".to_owned());
+            }
+            std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr, utf16.len());
+            let _ = GlobalUnlock(hmem);
+            let set_res = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0)));
+            let _ = CloseClipboard();
+            set_res.map_err(|_| "SetClipboardData failed".to_owned())?;
+        }
+
+        let paste_seq = [
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_CONTROL,
+                        wScan: 0,
+                        dwFlags: KEYBD_EVENT_FLAGS(0),
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_V,
+                        wScan: 0,
+                        dwFlags: KEYBD_EVENT_FLAGS(0),
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_V,
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_KEYUP,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_CONTROL,
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_KEYUP,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+        ];
+        send_inputs(&paste_seq)
     }
 
     pub(super) fn inject_key(key: Key) -> Result<(), String> {
@@ -198,9 +356,180 @@ mod windows_impl {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod macos_impl {
+    use super::Key;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    pub fn inject_via_paste(text: &str) -> Result<(), String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        if let Ok(mut child) = Command::new("wl-copy").stdin(Stdio::piped()).spawn() {
+            if let Some(stdin) = child.stdin.as_mut() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().is_ok_and(|s| s.success()) {
+                if let Ok(st) = Command::new("wtype")
+                    .args(["-M", "ctrl", "v", "-m", "ctrl"])
+                    .status()
+                {
+                    if st.success() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if let Ok(mut child) = Command::new("xclip")
+            .args(["-selection", "clipboard"])
+            .stdin(Stdio::piped())
+            .spawn()
+        {
+            if let Some(stdin) = child.stdin.as_mut() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().is_ok_and(|s| s.success()) {
+                if let Ok(st) = Command::new("xdotool").args(["key", "ctrl+v"]).status() {
+                    if st.success() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        inject_text(text)
+    }
+
+    pub fn inject_text(text: &str) -> Result<(), String> {
+        let mut child = Command::new("pbcopy")
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("pbcopy failed: {e}"))?;
+        if let Some(stdin) = child.stdin.as_mut() {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|e| format!("pbcopy write failed: {e}"))?;
+        }
+        let status = child.wait().map_err(|e| format!("pbcopy wait failed: {e}"))?;
+        if !status.success() {
+            return Err("pbcopy exited with an error".into());
+        }
+        let paste = Command::new("osascript")
+            .args([
+                "-e",
+                "tell application \"System Events\" to keystroke \"v\" using command down",
+            ])
+            .status()
+            .map_err(|e| format!("osascript failed: {e}"))?;
+        if paste.success() {
+            Ok(())
+        } else {
+            Err("macOS Accessibility permission may be required for System Events".into())
+        }
+    }
+
+    pub fn inject_key(key: Key) -> Result<(), String> {
+        let code = match key {
+            Key::Space => "49",
+            Key::Enter => "36",
+            Key::Backspace => "51",
+        };
+        let status = Command::new("osascript")
+            .args([
+                "-e",
+                &format!("tell application \"System Events\" to key code {code}"),
+            ])
+            .status()
+            .map_err(|e| format!("osascript key failed: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("macOS Accessibility permission may be required for System Events".into())
+        }
+    }
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
+mod linux_impl {
+    use super::Key;
+    use std::process::Command;
+
+    pub fn inject_via_paste(text: &str) -> Result<(), String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        if let Ok(mut child) = Command::new("wl-copy").stdin(Stdio::piped()).spawn() {
+            if let Some(stdin) = child.stdin.as_mut() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().is_ok_and(|s| s.success()) {
+                if let Ok(st) = Command::new("wtype")
+                    .args(["-M", "ctrl", "v", "-m", "ctrl"])
+                    .status()
+                {
+                    if st.success() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if let Ok(mut child) = Command::new("xclip")
+            .args(["-selection", "clipboard"])
+            .stdin(Stdio::piped())
+            .spawn()
+        {
+            if let Some(stdin) = child.stdin.as_mut() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().is_ok_and(|s| s.success()) {
+                if let Ok(st) = Command::new("xdotool").args(["key", "ctrl+v"]).status() {
+                    if st.success() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        inject_text(text)
+    }
+
+    pub fn inject_text(text: &str) -> Result<(), String> {
+        if let Ok(status) = Command::new("wtype").arg(text).status() {
+            if status.success() {
+                return Ok(());
+            }
+        }
+        if let Ok(status) = Command::new("xdotool")
+            .args(["type", "--clearmodifiers", "--delay", "0", "--", text])
+            .status()
+        {
+            if status.success() {
+                return Ok(());
+            }
+        }
+        Err("Install xdotool (X11) or wtype (Wayland) to enable Linux keystroke typing.".into())
+    }
+
+    pub fn inject_key(key: Key) -> Result<(), String> {
+        let (w_key, x_key) = match key {
+            Key::Space => ("space", "space"),
+            Key::Enter => ("Return", "Return"),
+            Key::Backspace => ("BackSpace", "BackSpace"),
+        };
+        if let Ok(status) = Command::new("wtype").args(["-k", w_key]).status() {
+            if status.success() {
+                return Ok(());
+            }
+        }
+        if let Ok(status) = Command::new("xdotool").args(["key", x_key]).status() {
+            if status.success() {
+                return Ok(());
+            }
+        }
+        Err("Install xdotool (X11) or wtype (Wayland) to enable Linux keystroke typing.".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{legacy_glyph, text_for_mode};
+    use super::{encode_text_for_mode, legacy_glyph};
     use crate::server::InputMode;
 
     #[test]
@@ -217,11 +546,17 @@ mod tests {
 
     #[test]
     fn unicode_mode_keeps_the_original_text() {
-        assert_eq!(text_for_mode("ಕನ್ನಡ", InputMode::Unicode), "ಕನ್ನಡ");
+        assert_eq!(
+            encode_text_for_mode("ಕನ್ನಡ", InputMode::Unicode, "nudi", &[]),
+            "ಕನ್ನಡ"
+        );
     }
 
     #[test]
     fn nudi_mode_uses_the_deterministic_codec() {
-        assert_eq!(text_for_mode("ಕರ್ನಾಟಕ", InputMode::Nudi), "PÀgï£ÁlPÀ");
+        assert_eq!(
+            encode_text_for_mode("ಕರ್ನಾಟಕ", InputMode::Nudi, "nudi", &[]),
+            "PÀgï£ÁlPÀ"
+        );
     }
 }

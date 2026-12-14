@@ -12,3 +12,113 @@ commands.allow = ["set_output_mode"]
 identifier = "allow-reset-session-token"
 description = "Allows rotating the local phone session token"
 commands.allow = ["reset_session_token"]
+
+[[permission]]
+identifier = "allow-list-lan-interfaces"
+description = "Allows listing available local IPv4 LAN interfaces"
+commands.allow = ["list_lan_interfaces"]
+
+[[permission]]
+identifier = "allow-set-lan-interface"
+description = "Allows selecting the advertised local IPv4 LAN interface"
+commands.allow = ["set_lan_interface"]
+
+[[permission]]
+identifier = "allow-list-legacy-fonts"
+description = "Allows listing supported Sanchaya legacy Kannada font mappings"
+commands.allow = ["list_legacy_fonts"]
+
+[[permission]]
+identifier = "allow-set-legacy-font"
+description = "Allows selecting the active Sanchaya legacy Kannada font mapping"
+commands.allow = ["set_legacy_font"]
+
+[[permission]]
+identifier = "allow-scan-font-status"
+description = "Allows auto-detecting installed Kannada fonts on the current OS"
+commands.allow = ["scan_font_status"]
+
+[[permission]]
+identifier = "allow-open-official-font-url"
+description = "Allows opening allowlisted official font download pages in the browser"
+commands.allow = ["open_official_font_url"]
+
+[[permission]]
+identifier = "allow-install-font-bytes"
+description = "Allows installing user-selected .ttf, .otf, or .zip font files to the user font directory"
+commands.allow = ["install_font_bytes"]
+
+[[permission]]
+identifier = "allow-scan-downloads-for-fonts"
+description = "Allows scanning the user Downloads folder for Kannada font files or archives"
+commands.allow = ["scan_downloads_for_fonts"]
+
+[[permission]]
+identifier = "allow-install-font-from-downloads-path"
+description = "Allows installing a Kannada font file or archive from the user Downloads folder"
+commands.allow = ["install_font_from_downloads_path"]
+
+[[permission]]
+identifier = "allow-install-noto-kannada"
+description = "Allows 1-click download and installation of SIL OFL Noto Sans Kannada"
+commands.allow = ["install_noto_kannada"]
+
+[[permission]]
+identifier = "allow-inject-pc-text"
+description = "Allows injecting text captured from the PC microphone into the focused application"
+commands.allow = ["inject_pc_text"]
+
+[[permission]]
+identifier = "allow-toggle-compact-mode"
+description = "Allows toggling between the full window and floating pill mode"
+commands.allow = ["toggle_compact_mode"]
+
+[[permission]]
+identifier = "allow-hide-to-tray"
+description = "Allows hiding the main window to the system tray or menu bar"
+commands.allow = ["hide_to_tray"]
+
+[[permission]]
+identifier = "allow-get-speech-engine-status"
+description = "Allows reading offline Mallige ASR/TTS speech engine readiness"
+commands.allow = ["get_speech_engine_status"]
+
+[[permission]]
+identifier = "allow-set-paste-fallback"
+description = "Allows toggling clipboard-paste fallback mode for Word/DTP apps"
+commands.allow = ["set_paste_fallback"]
+
+[[permission]]
+identifier = "allow-match-font-to-keymap"
+description = "Allows auto-matching a font name to the best Sanchaya/custom keymap ID"
+commands.allow = ["match_font_to_keymap"]
+
+[[permission]]
+identifier = "allow-open-mic-privacy-settings"
+description = "Allows opening the OS microphone privacy settings page"
+commands.allow = ["open_mic_privacy_settings"]
+
+[[permission]]
+identifier = "allow-minimize-app-window"
+description = "Allows minimizing the main application window"
+commands.allow = ["minimize_app_window"]
+
+[[permission]]
+identifier = "allow-close-app-window"
+description = "Allows closing the application from its window control"
+commands.allow = ["close_app_window"]
+
+[[permission]]
+identifier = "allow-asr-microphone"
+description = "Allows the UI to read ASR readiness, capture microphone audio, and transcribe locally with ONNX"
+commands.allow = ["get_asr_status", "get_default_pc_microphone", "start_native_pc_mic", "stop_native_pc_mic", "transcribe_pc_mic", "transcribe_phone_audio"]
+
+[[permission]]
+identifier = "allow-phone-text-edit"
+description = "Allows authenticated phone sessions to edit text in the focused desktop application"
+commands.allow = ["inject_pc_edit"]
+
+[[permission]]
+identifier = "allow-app-support-commands"
+description = "Allows the app UI to access its typing, update, context, overlay, and QR support commands"
+commands.allow = ["check_for_app_update", "convert_text_between_scripts", "get_active_app_context", "get_typing_layout", "render_qr_svg", "set_flower_icon_theme", "set_typing_layout", "sync_petals_overlay"]
