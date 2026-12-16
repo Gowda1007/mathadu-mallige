@@ -15,7 +15,7 @@ const N_FFT: usize = 400;
 const HOP_LENGTH: usize = 160;
 const N_MELS: usize = 80;
 const N_FRAMES: usize = TARGET_RATE as usize * CHUNK_SECONDS / HOP_LENGTH;
-const MAX_OUTPUT_TOKENS: usize = 96;
+const MAX_OUTPUT_TOKENS: usize = 256;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -635,8 +635,7 @@ fn postprocess_text(
 
 fn normalize_kannada(text: &str) -> String {
     let replaced = text
-        .replace('\u{200c}', "")
-        .replace('\u{200d}', "")
+        .replace(['\u{200c}', '\u{200d}'], "")
         .replace("--", " ")
         .replace('_', " ");
     let mut output = String::with_capacity(replaced.len());
@@ -846,7 +845,7 @@ fn preprocess_audio(samples: &[f32]) -> Vec<f32> {
         }
         filtered.push(y);
     }
-    if peak >= 0.015 && peak < 0.7 {
+    if (0.015..0.7).contains(&peak) {
         let gain = (0.7 / peak).min(8.0);
         for s in &mut filtered {
             *s = (*s * gain).clamp(-1.0, 1.0);
@@ -905,15 +904,17 @@ fn select_next_token(
     let (shape, logits) = logits_value
         .try_extract_tensor::<f32>()
         .map_err(|e| format!("Whisper decoder logits are not float32: {e}"))?;
-    if shape.len() != 3 || shape[1] == 0 || shape[2] == 0 {
+    if shape.len() != 3 || shape[0] <= 0 || shape[1] <= 0 || shape[2] <= 0 {
         return Err(format!("Unexpected Whisper logits shape: {shape:?}"));
     }
     let vocab_size = shape[2] as usize;
     let last_row = (shape[1] as usize - 1) * vocab_size;
-    let row = &logits[last_row..last_row + vocab_size];
+    let row = logits
+        .get(last_row..last_row + vocab_size)
+        .ok_or_else(|| format!("Whisper logits buffer truncated for shape {shape:?}"))?;
 
-    let last_two = if generated.len() >= 2 {
-        Some((generated[generated.len() - 2], generated[generated.len() - 1]))
+    let last_five = if generated.len() >= 5 {
+        Some(&generated[generated.len() - 5..])
     } else {
         None
     };
@@ -923,11 +924,9 @@ fn select_next_token(
     for (idx, &raw_logit) in row.iter().enumerate() {
         let token = idx as u32;
         if token != eos_id {
-            if let Some((a, b)) = last_two {
-                let trigram_seen = generated
-                    .windows(3)
-                    .any(|w| w[0] == a && w[1] == b && w[2] == token);
-                if trigram_seen {
+            if let Some(prefix) = last_five {
+                let ngram_seen = generated.windows(6).any(|w| w[..5] == *prefix && w[5] == token);
+                if ngram_seen {
                     continue;
                 }
             }

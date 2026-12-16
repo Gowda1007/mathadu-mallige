@@ -238,8 +238,20 @@ function App() {
   const [pcMicName, setPcMicName] = useState<string | null>(null);
   const [micPermission, setMicPermission] = useState<"prompt" | "granted" | "denied" | "unknown">("unknown");
   const [pcListening, setPcListening] = useState(false);
+  const pillAutoCollapsedRef = useRef(false);
   const [liveTranscript, setLiveTranscript] = useState("");
   const [asrMode] = useState<AsrMode>("casual");
+
+  useEffect(() => {
+    if (!pcListening) {
+      pillAutoCollapsedRef.current = false;
+      return;
+    }
+    if (!compact && audioLevel > 0.08 && !pillAutoCollapsedRef.current) {
+      pillAutoCollapsedRef.current = true;
+      void setFloatingPill(true).then(() => invoke("focus_typing_target").catch(() => {}));
+    }
+  }, [pcListening, compact, audioLevel]);
 
   useEffect(() => {
     if (!pcListening) return;
@@ -304,6 +316,7 @@ function App() {
   }
 
   async function createPhoneRelay() {
+    if (relayBusy) return;
     setRelayBusy(true);
     setRelayStatus("Opening a secure phone session…");
     setPhoneQrSvg("");
@@ -655,7 +668,7 @@ function App() {
       listen<boolean>("compact_mode_changed", (event) => setCompact(event.payload)),
       listen("global_toggle_mic", () => {
         setMicSource("pc");
-        void toggleLocalPcMic();
+        void toggleLocalPcMicRef.current();
       }),
       listen("token_reset", () => void refresh()),
       listen<number>("pc_mic_level", (event) => setAudioLevel(Math.min(1, event.payload * 3))),
@@ -755,6 +768,9 @@ function App() {
     setPillAnim(next);
     localStorage.setItem("pill_anim", next);
   }
+
+  const toggleLocalPcMicRef = useRef(toggleLocalPcMic);
+  toggleLocalPcMicRef.current = toggleLocalPcMic;
 
   async function toggleLocalPcMic() {
     if (asrBusy) return;

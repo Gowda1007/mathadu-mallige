@@ -623,6 +623,11 @@ fn get_active_app_context() -> app_context::ActiveAppContext {
 }
 
 #[tauri::command]
+fn focus_typing_target() {
+    app_context::focus_last_external_or_notepad();
+}
+
+#[tauri::command]
 fn get_typing_layout(state: tauri::State<'_, typing_engine::TypingEngineState>) -> typing_engine::TypingLayout {
     state.get_layout()
 }
@@ -878,6 +883,7 @@ pub fn run() {
             match_font_to_keymap,
             open_mic_privacy_settings,
             get_active_app_context,
+            focus_typing_target,
             get_typing_layout,
             set_typing_layout,
             convert_text_between_scripts,

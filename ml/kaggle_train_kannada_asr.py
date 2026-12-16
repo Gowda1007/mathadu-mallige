@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-MAX_KAGGLE_SECONDS = 11 * 3600 + 15 * 60
+MAX_KAGGLE_SECONDS = 10 * 3600 + 30 * 60
 TRANSFORMERS_TRAINER_VERSION = "4.57.6"
 
 
@@ -35,6 +35,8 @@ def ensure_deps() -> None:
         "jiwer",
         "soundfile",
         "optimum",
+        "optimum.onnxruntime",
+        "onnxruntime",
         "pyarrow",
         "transformers",
         "datasets",
@@ -50,6 +52,7 @@ def ensure_deps() -> None:
             missing.append(pkg)
     if missing:
         print("Installing missing packages:", missing, flush=True)
+        subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "diffusers"], check=False)
         subprocess.check_call(
             [
                 sys.executable,
@@ -62,6 +65,7 @@ def ensure_deps() -> None:
                 "soundfile",
                 "pyarrow",
                 "optimum[onnxruntime]",
+                "optimum-onnx[onnxruntime]",
                 f"transformers=={TRANSFORMERS_TRAINER_VERSION}",
                 "datasets",
                 "accelerate",
@@ -87,6 +91,8 @@ def ensure_deps() -> None:
             "from huggingface_hub import HfApi, snapshot_download; "
             "from jiwer import cer, wer; "
             "from peft import LoraConfig, get_peft_model; "
+            "from optimum.onnxruntime import ORTModelForSpeechSeq2Seq, ORTQuantizer; "
+            "from optimum.onnxruntime.configuration import AutoQuantizationConfig; "
             "from torch.utils.data import IterableDataset; "
             "from transformers.utils import is_tf_available; "
             "from transformers import Seq2SeqTrainer, Seq2SeqTrainingArguments, "
@@ -327,17 +333,19 @@ def maybe_relaunch_ddp() -> None:
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Multi-dataset Kannada ASR 2xT4 DDP Trainer")
     p.add_argument("--base-model", default="vasista22/whisper-kannada-small")
-    p.add_argument("--shards-dir", default="/kaggle/input/mathadu-mallige-kannada-shards")
+    p.add_argument("--shards-dir", default="/kaggle/input/mathadu-mallige-kannada-shards-v2")
+    p.add_argument("--hf-dataset-repo", default="nithyanandagowda/mathadu-mallige-kannada-shards-v2")
     p.add_argument("--exclude-manifest", default="")
-    p.add_argument("--hf-checkpoint-repo", default="nithyanandagowda/mathadu-mallige-checkpoints")
-    p.add_argument("--output-dir", default="./checkpoints/kannada-asr")
-    p.add_argument("--export-dir", default="./export")
-    p.add_argument("--max-steps", type=int, default=3500)
+    p.add_argument("--hf-checkpoint-repo", default="nithyanandagowda/mathadu-mallige-checkpoints-v2")
+    p.add_argument("--output-dir", default="./checkpoints/kannada-asr-v2")
+    p.add_argument("--export-dir", default="./export-v2")
+    p.add_argument("--max-steps", type=int, default=4500)
     # Keep the original effective global batch (8 * 2 * 2 = 32) while reducing
     # activation memory on each 16 GiB T4 (2 * 8 * 2 = 32).
     p.add_argument("--batch-size", type=int, default=2)
     p.add_argument("--grad-accum", type=int, default=8)
     p.add_argument("--lr", type=float, default=1.5e-4)
+    p.add_argument("--prompt-ratio", type=float, default=0.0, help="Fraction of clips with style prompts (0.0 = 100% unprompted)")
     p.add_argument("--smoke-test", action="store_true")
     args, _ = p.parse_known_args()
     return args
@@ -390,13 +398,20 @@ def main() -> None:
         )
     args = parse_args()
     if os.environ.get("LOCAL_RANK") is None:
+        from huggingface_hub import HfApi as _PreflightHfApi
+
+        _pf_api = _PreflightHfApi(token=hf_token)
+        if args.hf_dataset_repo:
+            _pf_api.list_repo_files(args.hf_dataset_repo, repo_type="dataset")
+            print(f"[HF SYNC] Dataset repo read access verified: {args.hf_dataset_repo}", flush=True)
         try:
+            _pf_api.create_repo(args.hf_checkpoint_repo, repo_type="model", private=True, exist_ok=True)
             validate_hf_checkpoint_access(hf_token, args.hf_checkpoint_repo)
             print("[HF SYNC] Checkpoint repo write access verified.", flush=True)
         except Exception as exc:
             raise RuntimeError(
                 "Hugging Face checkpoint repo write access failed. Create or select a "
-                "write token, save it as the Kaggle HF_TOKEN secret, and enable it "
+                "write token, save it as HF_TOKEN or HF_TOKEN_II in Kaggle Secrets, and enable it "
                 f"for this notebook. Details: {type(exc).__name__}: {exc}"
             ) from exc
     maybe_relaunch_ddp()
@@ -409,7 +424,7 @@ def main() -> None:
     import torch
     import torch.distributed as dist
     from datasets import Audio, load_dataset
-    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub import HfApi, hf_hub_download, snapshot_download
     from jiwer import cer, wer
     from peft import LoraConfig, get_peft_model
     from torch.utils.data import IterableDataset
@@ -469,8 +484,13 @@ def main() -> None:
 
     shards_dir = Path(args.shards_dir)
     parquet_files = sorted(shards_dir.rglob("*.parquet")) if shards_dir.exists() else []
-    if not parquet_files:
-        raise RuntimeError(f"No Parquet shards found in {shards_dir}")
+    hf_shard_names: list[str] = []
+    if not parquet_files and args.hf_dataset_repo:
+        hf_shard_names = sorted(
+            f for f in hf_api.list_repo_files(args.hf_dataset_repo, repo_type="dataset") if f.endswith(".parquet")
+        )
+    if not parquet_files and not hf_shard_names:
+        raise RuntimeError(f"No Parquet shards found in {shards_dir} or HF repo {args.hf_dataset_repo}")
 
     # Load excluded benchmark texts so 827 eval clips never enter training
     exclude_refs: set[str] = set()
@@ -484,8 +504,52 @@ def main() -> None:
                 if line.strip():
                     exclude_refs.add(str(json.loads(line).get("ref", "")).strip())
             break
+    if not exclude_refs and args.hf_dataset_repo:
+        dl_manifest = hf_hub_download(
+            repo_id=args.hf_dataset_repo,
+            filename="multi_accent_manifest.jsonl",
+            repo_type="dataset",
+            token=hf_token,
+            local_dir=f"/tmp/mallige_manifest_r{local_rank}",
+        )
+        for line in Path(dl_manifest).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                exclude_refs.add(str(json.loads(line).get("ref", "")).strip())
+    if len(exclude_refs) < 800:
+        raise RuntimeError(f"Expected >=800 held-out eval refs for leak guard, got {len(exclude_refs)}")
     if is_main:
-        print(f"Loaded {len(parquet_files)} Parquet shards | excluding {len(exclude_refs)} eval refs", flush=True)
+        src_desc = f"{len(parquet_files)} local" if parquet_files else f"{len(hf_shard_names)} HF ({args.hf_dataset_repo})"
+        print(f"Loaded {src_desc} Parquet shards | excluding {len(exclude_refs)} eval refs", flush=True)
+
+    def augment_waveform_for_asr(arr: np.ndarray, sr: int, rng: random.Random) -> np.ndarray:
+        """Apply real-world mic, Bluetooth 8kHz, reverb, and fan-noise perturbations to ~35% of clips."""
+        if arr.size < sr // 2 or rng.random() >= 0.35:
+            return arr
+        x = arr.copy()
+        if rng.random() < 0.4:
+            rate = rng.uniform(0.90, 1.10)
+            new_len = max(int(x.size / rate), 1)
+            x = np.interp(np.linspace(0, x.size - 1, new_len), np.arange(x.size), x).astype(np.float32)
+        if rng.random() < 0.45:
+            half = x[::2]
+            x = np.interp(np.linspace(0, half.size - 1, x.size), np.arange(half.size), half).astype(np.float32)
+        if rng.random() < 0.35:
+            ir_len = int(0.06 * sr)
+            t = np.arange(ir_len, dtype=np.float32) / float(sr)
+            ir = np.exp(-t / 0.018) * np.random.default_rng(rng.randint(0, 10**6)).normal(0.0, 0.25, ir_len).astype(np.float32)
+            ir[0] = 1.0
+            n_fft = 1 << int(np.ceil(np.log2(x.size + ir_len - 1)))
+            x = np.fft.irfft(np.fft.rfft(x, n=n_fft) * np.fft.rfft(ir, n=n_fft), n=n_fft)[: x.size].astype(np.float32)
+        if rng.random() < 0.65:
+            sig_rms = float(np.sqrt(np.mean(x * x))) + 1e-6
+            snr_db = rng.uniform(10.0, 20.0)
+            noise_rms = sig_rms / (10.0 ** (snr_db / 20.0))
+            white = np.random.default_rng(rng.randint(0, 10**6)).normal(0.0, 1.0, x.size).astype(np.float32)
+            pink = np.convolve(white, np.array([0.5, 0.3, 0.2], dtype=np.float32), mode="same")
+            pink = pink * (noise_rms / (float(np.sqrt(np.mean(pink * pink))) + 1e-6))
+            x = x + pink
+        x = x * rng.uniform(0.25, 0.95)
+        return np.clip(x, -1.0, 1.0).astype(np.float32)
 
     class ParquetShardStream(IterableDataset):
         def __iter__(self):
@@ -494,39 +558,61 @@ def main() -> None:
             shuffle_rng = random.Random(42)
             prompt_rng = random.Random(42 + local_rank)
             idx = 0
+            tmp_dir = Path(f"/tmp/mallige_shard_r{local_rank}")
+            tmp_dir.mkdir(parents=True, exist_ok=True)
             while True:
-                files = list(parquet_files)
-                shuffle_rng.shuffle(files)
-                for pf in files:
-                    rows = pq.read_table(pf).to_pylist()
-                    shuffle_rng.shuffle(rows)
-                    for r in rows:
-                        idx += 1
-                        if (idx % world_size) != local_rank:
-                            continue
-                        text = str(r.get("text", "")).strip()
-                        dur = float(r.get("duration_sec", 0.0))
-                        if not text or text in exclude_refs or dur < 0.5 or dur > 30.0:
-                            continue
-                        style = str(r.get("speech_style") or "casual")
-                        if style not in ("formal", "casual", "kanglish"):
-                            style = "formal" if r.get("source") in ("shrutilipi", "fleurs") else "casual"
-                        arr, sr = sf.read(io.BytesIO(r["wav_bytes"]))
-                        if arr.ndim > 1:
-                            arr = arr.mean(axis=1)
-                        arr = arr.astype(np.float32)
-                        feats = processor.feature_extractor(arr, sampling_rate=sr).input_features[0]
-                        text_ids = processor.tokenizer(text).input_ids
-                        prompt_ids = list(processor.get_prompt_ids(style, return_tensors="np").tolist())
-                        # Prepend style prompt IDs (masked in collator) in 65% of samples so unprompted inference stays strong
-                        use_prompt = prompt_rng.random() < 0.65
-                        labels = (prompt_ids + text_ids) if use_prompt else text_ids
-                        if 0 < len(labels) <= 448:
-                            yield {
-                                "input_features": feats,
-                                "labels": labels,
-                                "prompt_len": len(prompt_ids) if use_prompt else 0,
-                            }
+                items = list(parquet_files) if parquet_files else list(hf_shard_names)
+                shuffle_rng.shuffle(items)
+                for item in items:
+                    cleanup_path = None
+                    if parquet_files:
+                        pf_path = item
+                    else:
+                        pf_path = Path(
+                            hf_hub_download(
+                                repo_id=args.hf_dataset_repo,
+                                filename=item,
+                                repo_type="dataset",
+                                token=hf_token,
+                                local_dir=str(tmp_dir),
+                            )
+                        )
+                        cleanup_path = pf_path
+                    try:
+                        pfile = pq.ParquetFile(pf_path)
+                        for batch in pfile.iter_batches(batch_size=64, columns=["text", "duration_sec", "wav_bytes", "source"]):
+                            rows = batch.to_pylist()
+                            shuffle_rng.shuffle(rows)
+                            for r in rows:
+                                idx += 1
+                                if (idx % world_size) != local_rank:
+                                    continue
+                                text = str(r.get("text", "")).strip()
+                                dur = float(r.get("duration_sec", 0.0))
+                                if not text or text in exclude_refs or dur < 0.5 or dur > 30.0:
+                                    continue
+                                style = str(r.get("speech_style") or "casual")
+                                if style not in ("formal", "casual", "kanglish"):
+                                    style = "formal" if r.get("source") in ("shrutilipi", "fleurs") else "casual"
+                                arr, sr = sf.read(io.BytesIO(r["wav_bytes"]))
+                                if arr.ndim > 1:
+                                    arr = arr.mean(axis=1)
+                                arr = arr.astype(np.float32)
+                                arr = augment_waveform_for_asr(arr, sr, prompt_rng)
+                                feats = processor.feature_extractor(arr, sampling_rate=sr).input_features[0]
+                                text_ids = processor.tokenizer(text).input_ids
+                                prompt_ids = list(processor.get_prompt_ids(style, return_tensors="np").tolist())
+                                use_prompt = prompt_rng.random() < args.prompt_ratio
+                                labels = (prompt_ids + text_ids) if use_prompt else text_ids
+                                if 0 < len(labels) <= 448:
+                                    yield {
+                                        "input_features": feats,
+                                        "labels": labels,
+                                        "prompt_len": len(prompt_ids) if use_prompt else 0,
+                                    }
+                    finally:
+                        if cleanup_path and cleanup_path.exists():
+                            cleanup_path.unlink(missing_ok=True)
 
     class TimeBudgetCallback(TrainerCallback):
         def on_step_end(self, _args, state, control, **_kwargs):
@@ -589,7 +675,7 @@ def main() -> None:
         save_steps=250,
         logging_steps=25,
         save_total_limit=2,
-        ddp_find_unused_parameters=True,
+        ddp_find_unused_parameters=False,
         report_to="none",
         remove_unused_columns=False,
     )

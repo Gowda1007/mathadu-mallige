@@ -1,7 +1,7 @@
 {
   "$schema": "./gen/schemas/desktop-schema.json",
   "productName": "Mathadu Mallige",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "identifier": "com.mathadumallige.desktop",
   "build": {
     "devUrl": "http://localhost:5173",

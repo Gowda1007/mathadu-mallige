@@ -114,7 +114,7 @@ fn read_pcm16_mono_wav(path: &Path) -> Result<Vec<f32>, String> {
         return Err(format!("Expected 16 kHz mono PCM16 WAV (got {:?}, {channels}ch, {rate}Hz, {bits}-bit): {}", format, path.display()));
     }
     let data = data.ok_or_else(|| format!("WAV data chunk missing: {}", path.display()))?;
-    Ok(data.chunks_exact(2).map(|s| i16::from_le_bytes([s[0], s[1]]) as f32 / 32768.0).collect())
+    Ok(data.as_chunks::<2>().0.iter().map(|&s| i16::from_le_bytes(s) as f32 / 32768.0).collect())
 }
 
 fn error_rate(reference: &str, hypothesis: &str, chars: bool) -> f64 {

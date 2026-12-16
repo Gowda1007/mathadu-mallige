@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  publish-tauri:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            rust_target: ''
+            args: ''
+          - platform: ubuntu-22.04
+            rust_target: ''
+            args: ''
+          - platform: macos-latest
+            rust_target: aarch64-apple-darwin
+            args: '--target aarch64-apple-darwin'
+          - platform: macos-latest
+            rust_target: x86_64-apple-darwin
+            args: '--target x86_64-apple-darwin'
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system deps
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils libasound2-dev pkg-config xdotool
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies & verify TypeScript
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+      - name: Fetch Stage-2 int8 ONNX & prepare bundle resources
+        shell: bash
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          mkdir -p ml/data/external ml/kaggle_output/export/kannada-asr-int8
+          touch ml/data/kannada_32district_lexicon.db ml/data/kannada_ai_suite.db ml/data/external/ATTRIBUTION.md
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN secret is required to bundle Stage-2 ONNX weights for release." >&2
+            exit 1
+          fi
+          python3 -m pip install -q huggingface_hub || python -m pip install -q huggingface_hub
+          (python3 -c "import os; from huggingface_hub import snapshot_download; snapshot_download('nithyanandagowda/mathadu-mallige-checkpoints-v2', allow_patterns=['export/kannada-asr-int8/*'], local_dir='ml/kaggle_output', token=os.environ['HF_TOKEN'])" || python -c "import os; from huggingface_hub import snapshot_download; snapshot_download('nithyanandagowda/mathadu-mallige-checkpoints-v2', allow_patterns=['export/kannada-asr-int8/*'], local_dir='ml/kaggle_output', token=os.environ['HF_TOKEN'])")
+          cp -n ml/kaggle_output/export/kannada-asr-int8/tokenizer.json ml/kaggle_output/export/kannada-asr-int8/prompt_tokens.json 2>/dev/null || true
+
+      - name: Build & publish Tauri release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Mathadu Mallige v__VERSION__'
+          releaseBody: 'Automated cross-platform installer release (Windows x64, Linux x64, macOS Apple Silicon & Intel).'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

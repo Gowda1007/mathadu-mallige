@@ -91,17 +91,50 @@ pub fn current_app_context() -> ActiveAppContext {
     }
 }
 
+pub fn focus_last_external_or_notepad() {
+    #[cfg(windows)]
+    {
+        windows_ctx::focus_last_external_or_notepad();
+    }
+}
+
 #[cfg(windows)]
 mod windows_ctx {
     use super::{describe_hkl, is_word_or_dtp_process, ActiveAppContext};
+    use std::sync::atomic::{AtomicIsize, Ordering};
     use windows::Win32::{
-        Foundation::CloseHandle,
+        Foundation::{CloseHandle, HWND},
         System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
         UI::{
             Input::KeyboardAndMouse::GetKeyboardLayout,
-            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
+            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow},
         },
     };
+
+    static LAST_EXTERNAL_HWND: AtomicIsize = AtomicIsize::new(0);
+
+    pub(super) fn focus_last_external_or_notepad() {
+        unsafe {
+            let current = GetForegroundWindow();
+            if !current.0.is_null() {
+                let mut pid: u32 = 0;
+                GetWindowThreadProcessId(current, Some(&mut pid));
+                if pid != 0 && pid != std::process::id() {
+                    LAST_EXTERNAL_HWND.store(current.0 as isize, Ordering::Relaxed);
+                    return;
+                }
+            }
+            let raw = LAST_EXTERNAL_HWND.load(Ordering::Relaxed);
+            if raw != 0 {
+                let hwnd = HWND(raw as *mut core::ffi::c_void);
+                if IsWindow(Some(hwnd)).as_bool() {
+                    let _ = SetForegroundWindow(hwnd);
+                    return;
+                }
+            }
+        }
+        let _ = std::process::Command::new("notepad.exe").spawn();
+    }
 
     pub(super) fn read() -> ActiveAppContext {
         unsafe {
@@ -112,6 +145,9 @@ mod windows_ctx {
             } else {
                 0
             };
+            if pid != 0 && pid != std::process::id() && !hwnd.0.is_null() {
+                LAST_EXTERNAL_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+            }
 
             let hkl = GetKeyboardLayout(tid);
             let lang_id = (hkl.0 as usize & 0xFFFF) as u16;

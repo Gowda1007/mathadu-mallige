@@ -24,6 +24,7 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Upload clean Kannada shards")
     p.add_argument("--target", choices=["kaggle", "hf"], default="kaggle")
     p.add_argument("--shards-dir", default="ml/data/shards_asr_ready")
+    p.add_argument("--repo-id", default="")
     return p.parse_args()
 
 
@@ -35,11 +36,15 @@ def main() -> None:
     if args.target == "hf":
         from huggingface_hub import HfApi
 
-        token = os.getenv("HF_TOKEN", "").strip()
+        token = (os.getenv("HF_TOKEN_II", "") or os.getenv("HF_TOKEN", "")).strip()
         if not token:
-            raise SystemExit("HF_TOKEN is not set in .env")
+            raise SystemExit("HF_TOKEN_II / HF_TOKEN is not set in .env")
         api = HfApi(token=token)
-        repo_id = "nithyanandagowda/mathadu-mallige-kannada-shards"
+        repo_id = args.repo_id.strip() or (
+            "nithyanandagowda/mathadu-mallige-kannada-shards-v2"
+            if "v2" in shards_dir.name
+            else "nithyanandagowda/mathadu-mallige-kannada-shards"
+        )
         api.create_repo(repo_id, repo_type="dataset", private=True, exist_ok=True)
         # Resumable per-file upload: skips files already uploaded on previous runs
         api.upload_folder(

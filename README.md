@@ -4,7 +4,7 @@
 
 Mathadu Mallige is an offline cross-OS Kannada voice & typing bridge built with Tauri 2 (Windows 10/11, macOS, and Linux). The Rust workspace keeps the deterministic Kannada codec (`Unicode ↔ Nudi / Legacy`) independent from the desktop shell.
 
-> **Development status:** `v0.1.1` (`v1.0.0` pre-release). Windows `.msi` and NSIS `.exe` installers bundle the fine-tuned `kannada-asr-int8` ONNX model (`src-tauri/src/asr.rs`), 32-district lexicon/AI SQLite DBs, and Next.js cross-network phone relay (`phone-qr-web/`).
+> **Development status:** `v0.2.0`. Windows `.msi` and NSIS `.exe` installers bundle the Stage-2 `kannada-asr-int8` ONNX model (`src-tauri/src/asr.rs`), 32-district lexicon/AI SQLite DBs, and Next.js cross-network phone relay (`phone-qr-web/`) with optional Render ASR (`ml/render_asr/`). Cross-OS CI & `v*` tag releases run in `.github/workflows/{ci,release}.yml`.
 
 ## Benchmark Results (Unprompted, 827 Held-Out Clips Across 32 Districts)
 
@@ -13,7 +13,8 @@ From [ml/kaggle_output/multi_accent_unprompted.json](./ml/kaggle_output/multi_ac
 | Model | WER | CER |
 |---|---|---|
 | Baseline `vasista22/whisper-kannada-small` | `0.7450` | `0.5425` |
-| **Fine-tuned `kannada-asr-int8` (`unprompted`)** | **`0.6725`** (`-9.73%`) | **`0.4573`** (`-15.70%`) |
+| Stage-1 `kannada-asr-int8` (`unprompted`) | `0.6725` (`-9.73%`) | `0.4573` (`-15.70%`) |
+| **Stage-2 `kannada-asr-int8` (`v0.2.0`, 173h v2 corpus)** | **`0.6664`** (`-10.55%`) | **`0.2936`** (`-45.89%`) |
 
 On `10` unseen external OpenSLR-79 clips (`standard_read`, `max_tokens=96` pilot), `unprompted` measured `WER 0.5085 / CER 0.2564` (long-sentence cutoff fixed to `256` tokens in `asr.rs` and `ml/asr_test_server.py`).
 
@@ -32,7 +33,7 @@ On `10` unseen external OpenSLR-79 clips (`standard_read`, `max_tokens=96` pilot
 - `src-tauri/` — Tauri 2 desktop shell, offline INT8 ONNX ASR (`asr.rs`), LAN bridge (`server.rs`), injector (`injector.rs`), font manager (`fonts.rs`), app/keyboard context (`app_context.rs`), typing engine (`typing_engine.rs`), and speech traits (`speech.rs`).
 - `crates/kannada_codec/` — Standalone deterministic Unicode ↔ Nudi/Legacy & Kanglish converter.
 - `phone-qr-web/` — Optional Next.js + Upstash Redis cross-network phone microphone relay for Vercel.
-- `ml/` — Data alignment, 32-district lexicon/grammar suite, Kaggle LoRA trainer, and local INT8 ONNX test server (`asr_test_server.py`).
+- `ml/` — Data alignment, 32-district lexicon/grammar suite, Kaggle LoRA trainer, Render ASR (`ml/render_asr/`), and v2 corpus pipeline (`ml/V2_PIPELINE.md`).
 
 > **Clean-clone build note:** `ml/data/` (SQLite lexicon/suite DBs) and `ml/kaggle_output/export/kannada-asr-int8/` (ONNX weights) are gitignored. Place those assets locally before running `npm run tauri build` (since `tauri.conf.json` bundles them as resources).
 
