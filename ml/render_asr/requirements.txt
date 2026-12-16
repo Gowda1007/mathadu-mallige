@@ -1,0 +1,6 @@
+numpy>=1.26,<3
+onnxruntime>=1.19
+soundfile>=0.12
+scipy>=1.11
+transformers>=4.44
+huggingface_hub>=0.24

@@ -39,17 +39,30 @@ fn main() -> Result<(), String> {
             manifest_path.display()
         ));
     }
+    let limit = args
+        .iter()
+        .position(|a| a == "--limit")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|s| s.parse::<usize>().ok());
+    let eval_slice = match limit {
+        Some(n) => &records[..n.min(records.len())],
+        None => &records[..],
+    };
 
     let runtime = AsrRuntime::default();
     let mut word_edits = 0usize;
     let mut ref_words = 0usize;
     let mut char_edits = 0usize;
     let mut ref_chars = 0usize;
-    for (index, (audio_path, reference)) in records.iter().enumerate() {
+    for (index, (audio_path, reference)) in eval_slice.iter().enumerate() {
         let samples = read_wav_16khz(audio_path)?;
         let hypothesis = runtime
             .transcribe(&assets, &samples, mode)
             .map_err(|e| format!("Clip {} ASR failed: {e}", index + 1))?;
+        if limit.is_some() {
+            println!("[{index}] REF : {reference}");
+            println!("[{index}] HYP : {hypothesis}");
+        }
         let reference_words = reference.split_whitespace().collect::<Vec<_>>();
         let hypothesis_words = hypothesis.split_whitespace().collect::<Vec<_>>();
         word_edits += edit_distance(&reference_words, &hypothesis_words);
@@ -204,11 +217,11 @@ fn read_wav_16khz(path: &Path) -> Result<Vec<f32>, String> {
         format.ok_or_else(|| format!("WAV format chunk is missing in {}", path.display()))?;
     let audio_data =
         data.ok_or_else(|| format!("WAV data chunk is missing in {}", path.display()))?;
-    if channels == 0 || block_align == 0 || block_align as usize % channels as usize != 0 {
+    if channels == 0 || block_align == 0 || !(block_align as usize).is_multiple_of(channels as usize) {
         return Err(format!("Invalid WAV channel layout in {}", path.display()));
     }
     let bytes_per_sample = block_align as usize / channels as usize;
-    let minimum_bytes = (bits as usize + 7) / 8;
+    let minimum_bytes = (bits as usize).div_ceil(8);
     if minimum_bytes == 0 || bytes_per_sample < minimum_bytes {
         return Err(format!("Invalid WAV sample width in {}", path.display()));
     }

@@ -1,11 +1,11 @@
 {
   "baseline_cer": 0.5425,
   "baseline_wer": 0.745,
-  "cer": 0.4573419573419573,
-  "cer_relative_change": -0.15697335052173764,
+  "cer": 0.2935627935627936,
+  "cer_relative_change": -0.45887042661236205,
   "clips": 827,
   "manifest": "ml/data/multi_accent_bench/multi_accent_manifest.jsonl",
   "mode": "unprompted",
-  "wer": 0.6724971433594094,
-  "wer_relative_change": -0.09731927065851093
+  "wer": 0.6664322756438429,
+  "wer_relative_change": -0.10546003269282833
 }

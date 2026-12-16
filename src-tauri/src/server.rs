@@ -560,8 +560,10 @@ async fn handle_socket(mut socket: WebSocket, state: ServerState, app: tauri::Ap
                         continue;
                     }
                     let incoming = payload
-                        .chunks_exact(2)
-                        .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 32768.0)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&bytes| i16::from_le_bytes(bytes) as f32 / 32768.0)
                         .collect::<Vec<_>>();
                     if audio_samples.len().saturating_add(incoming.len()) > MAX_PHONE_AUDIO_SAMPLES {
                         receiving_audio = false;

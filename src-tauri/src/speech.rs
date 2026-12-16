@@ -196,6 +196,7 @@ pub fn default_input_device_name() -> Option<String> {
 #[derive(Clone, Default)]
 pub struct NativeMicState {
     active: Arc<AtomicBool>,
+    start_lock: Arc<Mutex<()>>,
     stop_signal: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     worker: Arc<Mutex<Option<JoinHandle<()>>>>,
     recording: Arc<Mutex<Vec<f32>>>,
@@ -212,6 +213,10 @@ impl NativeMicState {
     where
         F: Fn(f32) + Send + Sync + 'static,
     {
+        let _guard = self
+            .start_lock
+            .lock()
+            .map_err(|_| "Mic start lock poisoned".to_string())?;
         self.stop();
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -260,11 +265,12 @@ impl NativeMicState {
                         let last = Arc::clone(&last_emit);
                         let cb = Arc::clone(&on_level);
                         let capture = Arc::clone(&recording);
+                        let mut phase = ResamplePhase::default();
                         device.build_input_stream(
                             &config.into(),
                             move |data: &[f32], _| {
                                 let mono = downmix_f32(data, channels);
-                                append_resampled(&capture, &mono, sample_rate);
+                                append_resampled(&capture, &mono, sample_rate, &mut phase);
                                 if let Ok(mut guard) = last.lock() {
                                     if guard.elapsed() >= emit_interval {
                                         *guard = Instant::now();
@@ -280,11 +286,12 @@ impl NativeMicState {
                         let last = Arc::clone(&last_emit);
                         let cb = Arc::clone(&on_level);
                         let capture = Arc::clone(&recording);
+                        let mut phase = ResamplePhase::default();
                         device.build_input_stream(
                             &config.into(),
                             move |data: &[i16], _| {
                                 let mono = downmix_i16(data, channels);
-                                append_resampled(&capture, &mono, sample_rate);
+                                append_resampled(&capture, &mono, sample_rate, &mut phase);
                                 if let Ok(mut guard) = last.lock() {
                                     if guard.elapsed() >= emit_interval {
                                         *guard = Instant::now();
@@ -300,11 +307,12 @@ impl NativeMicState {
                         let last = Arc::clone(&last_emit);
                         let cb = Arc::clone(&on_level);
                         let capture = Arc::clone(&recording);
+                        let mut phase = ResamplePhase::default();
                         device.build_input_stream(
                             &config.into(),
                             move |data: &[u16], _| {
                                 let mono = downmix_u16(data, channels);
-                                append_resampled(&capture, &mono, sample_rate);
+                                append_resampled(&capture, &mono, sample_rate, &mut phase);
                                 if let Ok(mut guard) = last.lock() {
                                     if guard.elapsed() >= emit_interval {
                                         *guard = Instant::now();
@@ -347,9 +355,14 @@ impl NativeMicState {
             })
             .map_err(|e| format!("Failed to spawn mic thread: {e}"))?;
 
-        let init_result = rx
-            .recv_timeout(Duration::from_secs(3))
-            .map_err(|_| "Timed out initializing native microphone".to_string())?;
+        let init_result = match rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(res) => res,
+            Err(_) => {
+                stop.store(true, Ordering::Relaxed);
+                let _ = handle.join();
+                return Err("Timed out initializing native microphone".to_string());
+            }
+        };
 
         match init_result {
             Ok(device_name) => {
@@ -435,21 +448,46 @@ fn downmix_u16(samples: &[u16], channels: usize) -> Vec<f32> {
         .collect()
 }
 
-fn append_resampled(recording: &Arc<Mutex<Vec<f32>>>, samples: &[f32], source_rate: u32) {
+#[derive(Default)]
+struct ResamplePhase {
+    pos: f64,
+    prev_tail: Option<f32>,
+}
+
+fn append_resampled(
+    recording: &Arc<Mutex<Vec<f32>>>,
+    samples: &[f32],
+    source_rate: u32,
+    phase: &mut ResamplePhase,
+) {
     const MAX_SAMPLES: usize = 16_000 * 30;
     if samples.is_empty() || source_rate == 0 {
         return;
     }
     let ratio = source_rate as f64 / 16_000.0;
-    let output_len = (((samples.len().saturating_sub(1)) as f64 / ratio).floor() as usize) + 1;
-    let mut resampled = Vec::with_capacity(output_len);
-    for output_index in 0..output_len {
-        let source_position = output_index as f64 * ratio;
-        let left = (source_position.floor() as usize).min(samples.len() - 1);
-        let right = (left + 1).min(samples.len() - 1);
-        let fraction = (source_position - left as f64) as f32;
-        resampled.push(samples[left] + (samples[right] - samples[left]) * fraction);
+    let has_prev = phase.prev_tail.is_some();
+    let offset = usize::from(has_prev);
+    let total_len = samples.len() + offset;
+    let sample_at = |idx: usize| -> f32 {
+        if has_prev && idx == 0 {
+            phase.prev_tail.unwrap_or(0.0)
+        } else {
+            samples[idx - offset]
+        }
+    };
+
+    let mut pos = phase.pos + offset as f64;
+    let mut resampled = Vec::with_capacity(((samples.len() as f64 / ratio) as usize) + 2);
+    while (pos.floor() as usize + 1) < total_len {
+        let left = pos.floor() as usize;
+        let frac = (pos - left as f64) as f32;
+        let s0 = sample_at(left);
+        let s1 = sample_at(left + 1);
+        resampled.push(s0 + (s1 - s0) * frac);
+        pos += ratio;
     }
+    phase.pos = pos - total_len as f64;
+    phase.prev_tail = samples.last().copied();
 
     if let Ok(mut buffer) = recording.lock() {
         let remaining = MAX_SAMPLES.saturating_sub(buffer.len());
