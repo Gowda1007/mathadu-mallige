@@ -9,6 +9,7 @@ from `--exclude-manifest` so evaluation stays 100% unseen.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -190,29 +191,32 @@ def ensure_deps() -> None:
     os.environ["MALLIGE_DEPS_READY"] = "1"
 
 
-def resolve_hf_token() -> str | None:
-    # Prefer the newly rotated token if both the old and new Kaggle secret
-    # labels are present. Keep HF_TOKEN as a backwards-compatible fallback.
-    for name in ("HF_TOKEN_II", "HF_TOKEN"):
-        token = os.getenv(name)
-        if token:
-            os.environ["HF_TOKEN"] = token.strip()
-            return token.strip()
+def resolve_hf_tokens() -> tuple[str | None, str | None]:
+    read_token = os.getenv("HF_TOKEN")
+    write_token = os.getenv("HF_TOKEN_II")
     try:
         from kaggle_secrets import UserSecretsClient
 
         secrets = UserSecretsClient()
-        for name in ("HF_TOKEN_II", "HF_TOKEN"):
+        if not read_token:
             try:
-                secret = secrets.get_secret(name)
+                read_token = secrets.get_secret("HF_TOKEN")
             except Exception:
-                continue
-            if secret:
-                os.environ["HF_TOKEN"] = secret.strip()
-                return secret.strip()
+                pass
+        if not write_token:
+            try:
+                write_token = secrets.get_secret("HF_TOKEN_II")
+            except Exception:
+                pass
     except Exception:
         pass
-    return None
+    if read_token:
+        read_token = read_token.strip()
+        os.environ["HF_TOKEN"] = read_token
+    if write_token:
+        write_token = write_token.strip()
+        os.environ["HF_TOKEN_II"] = write_token
+    return read_token, write_token
 
 
 def validate_hf_checkpoint_access(token: str, repo_id: str) -> None:
@@ -334,8 +338,12 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Multi-dataset Kannada ASR 2xT4 DDP Trainer")
     p.add_argument("--base-model", default="vasista22/whisper-kannada-small")
     p.add_argument("--shards-dir", default="/kaggle/input/mathadu-mallige-kannada-shards-v2")
+    p.add_argument("--verified-gt-dir", default="")
+    p.add_argument("--social-shards-dir", default="/kaggle/input/mathadu-mallige-private-youtube-shards")
     p.add_argument("--hf-dataset-repo", default="nithyanandagowda/mathadu-mallige-kannada-shards-v2")
     p.add_argument("--exclude-manifest", default="")
+    p.add_argument("--exclude-guard", default="")
+    p.add_argument("--review-progress", default="")
     p.add_argument("--hf-checkpoint-repo", default="nithyanandagowda/mathadu-mallige-checkpoints-v2")
     p.add_argument("--output-dir", default="./checkpoints/kannada-asr-v2")
     p.add_argument("--export-dir", default="./export-v2")
@@ -390,28 +398,29 @@ class DataCollatorSpeechSeq2SeqWithPadding:
 def main() -> None:
     start_wall = time.monotonic()
     ensure_deps()
-    hf_token = resolve_hf_token()
-    if not hf_token:
+    hf_read_token, hf_write_token = resolve_hf_tokens()
+    if not hf_read_token or not hf_write_token:
         raise RuntimeError(
-            "HF_TOKEN is missing. Add a Hugging Face write token as a Kaggle secret "
-            "named HF_TOKEN and enable it for this notebook before training."
+            "Both Hugging Face credentials are required: HF_TOKEN for reads and "
+            "HF_TOKEN_II for writes. Enable each Kaggle secret for this notebook."
         )
     args = parse_args()
     if os.environ.get("LOCAL_RANK") is None:
         from huggingface_hub import HfApi as _PreflightHfApi
 
-        _pf_api = _PreflightHfApi(token=hf_token)
+        _read_api = _PreflightHfApi(token=hf_read_token)
+        _write_api = _PreflightHfApi(token=hf_write_token)
         if args.hf_dataset_repo:
-            _pf_api.list_repo_files(args.hf_dataset_repo, repo_type="dataset")
+            _read_api.list_repo_files(args.hf_dataset_repo, repo_type="dataset")
             print(f"[HF SYNC] Dataset repo read access verified: {args.hf_dataset_repo}", flush=True)
         try:
-            _pf_api.create_repo(args.hf_checkpoint_repo, repo_type="model", private=True, exist_ok=True)
-            validate_hf_checkpoint_access(hf_token, args.hf_checkpoint_repo)
+            _write_api.create_repo(args.hf_checkpoint_repo, repo_type="model", private=True, exist_ok=True)
+            validate_hf_checkpoint_access(hf_write_token, args.hf_checkpoint_repo)
             print("[HF SYNC] Checkpoint repo write access verified.", flush=True)
         except Exception as exc:
             raise RuntimeError(
                 "Hugging Face checkpoint repo write access failed. Create or select a "
-                "write token, save it as HF_TOKEN or HF_TOKEN_II in Kaggle Secrets, and enable it "
+                "write token named HF_TOKEN_II in Kaggle Secrets, and enable it "
                 f"for this notebook. Details: {type(exc).__name__}: {exc}"
             ) from exc
     maybe_relaunch_ddp()
@@ -444,14 +453,15 @@ def main() -> None:
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    hf_api = HfApi(token=hf_token)
+    hf_api = HfApi(token=hf_write_token)
+    read_api = HfApi(token=hf_read_token)
     if is_main and args.hf_checkpoint_repo:
         try:
             snapshot_download(
                 repo_id=args.hf_checkpoint_repo,
                 local_dir=str(out_dir),
                 allow_patterns=["checkpoint-*/*"],
-                token=hf_token,
+                token=hf_read_token,
             )
             print(f"[HF SYNC] Synced checkpoints from {args.hf_checkpoint_repo}", flush=True)
         except Exception as exc:
@@ -460,9 +470,9 @@ def main() -> None:
         dist.barrier()
 
     processor = WhisperProcessor.from_pretrained(
-        args.base_model, language="Kannada", task="transcribe", token=hf_token
+        args.base_model, language="Kannada", task="transcribe", token=hf_read_token
     )
-    model = WhisperForConditionalGeneration.from_pretrained(args.base_model, token=hf_token)
+    model = WhisperForConditionalGeneration.from_pretrained(args.base_model, token=hf_read_token)
     model.generation_config.language = "kannada"
     model.generation_config.task = "transcribe"
     model.generation_config.forced_decoder_ids = None
@@ -479,44 +489,129 @@ def main() -> None:
     )
     model = get_peft_model(model, lora_cfg)
     if is_main:
-        print(f"Base: {args.base_model} | GPUs: {torch.cuda.device_count()} | HF_TOKEN={bool(hf_token)}", flush=True)
+        print(f"Base: {args.base_model} | GPUs: {torch.cuda.device_count()} | HF credentials configured", flush=True)
         model.print_trainable_parameters()
 
     shards_dir = Path(args.shards_dir)
     parquet_files = sorted(shards_dir.rglob("*.parquet")) if shards_dir.exists() else []
+    verified_gt_dir = Path(args.verified_gt_dir) if args.verified_gt_dir else Path("/kaggle/input/mathadu-mallige-verified-gt")
+    verified_files = sorted(verified_gt_dir.rglob("*.parquet")) if verified_gt_dir.exists() else []
+    parquet_files.extend(p for p in verified_files if p not in parquet_files)
+    social_shards_dir = Path(args.social_shards_dir) if args.social_shards_dir else None
+    social_files = sorted(social_shards_dir.rglob("*.parquet")) if social_shards_dir and social_shards_dir.exists() else []
+    parquet_files.extend(p for p in social_files if p not in parquet_files)
+    progress_candidates = [Path(args.review_progress) if args.review_progress else None,
+                           shards_dir / "review_progress.json", ROOT / "ml/data/review_progress.json"]
+    progress_path = next((p for p in progress_candidates if p and p.is_file()), None)
+    if progress_path is None and args.hf_dataset_repo:
+        remote_progress = hf_hub_download(repo_id=args.hf_dataset_repo, filename="review_progress.json",
+                                          repo_type="dataset", token=hf_read_token,
+                                          local_dir=f"/tmp/mallige_manifest_r{local_rank}")
+        progress_path = Path(remote_progress)
+    if progress_path is None:
+        raise RuntimeError("YouTube review progress is missing; refusing v3 ASR training before human review.")
+    review_state = json.loads(progress_path.read_text(encoding="utf-8"))
+    if int(review_state.get("review_total", 0)) == 0 or int(review_state.get("pending_total", 1)) != 0:
+        raise RuntimeError(f"YouTube review gate is open: {review_state.get('verified_total', 0)}/{review_state.get('review_total', 0)} verified.")
     hf_shard_names: list[str] = []
     if not parquet_files and args.hf_dataset_repo:
         hf_shard_names = sorted(
-            f for f in hf_api.list_repo_files(args.hf_dataset_repo, repo_type="dataset") if f.endswith(".parquet")
+            f for f in read_api.list_repo_files(args.hf_dataset_repo, repo_type="dataset") if f.endswith(".parquet")
         )
     if not parquet_files and not hf_shard_names:
         raise RuntimeError(f"No Parquet shards found in {shards_dir} or HF repo {args.hf_dataset_repo}")
 
     # Load excluded benchmark texts so 827 eval clips never enter training
     exclude_refs: set[str] = set()
+    exclude_audio_hashes: set[str] = set()
+    eval_guard_count = 0
+    def norm_ref(value: object) -> str:
+        import unicodedata
+        text = unicodedata.normalize("NFC", str(value or "")).casefold()
+        return " ".join("".join(ch if ch.isalnum() else " " for ch in text).split())
     manifest_candidates = [
         Path(args.exclude_manifest) if args.exclude_manifest else None,
         shards_dir / "multi_accent_manifest.jsonl",
     ]
-    for cand in manifest_candidates:
-        if cand and cand.is_file():
-            for line in cand.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    exclude_refs.add(str(json.loads(line).get("ref", "")).strip())
+    guard_candidates = [Path(args.exclude_guard) if args.exclude_guard else None, shards_dir / "eval_exclusion_hashes.json"]
+    for guard_path in guard_candidates:
+        if guard_path and guard_path.is_file():
+            guard = json.loads(guard_path.read_text(encoding="utf-8"))
+            eval_guard_count = int(guard.get("clip_count", 0))
+            exclude_refs.update(norm_ref(x) for x in guard.get("normalized_references", []) if x)
+            exclude_audio_hashes.update(str(x).lower() for x in guard.get("audio_md5", []) if x)
             break
+    if eval_guard_count != 827:
+        for cand in manifest_candidates:
+            if cand and cand.is_file():
+                for line in cand.read_text(encoding="utf-8").splitlines():
+                    if line.strip():
+                        eval_guard_count += 1
+                        entry = json.loads(line)
+                        exclude_refs.add(norm_ref(entry.get("ref", "")))
+                        if entry.get("ref_kanglish"):
+                            exclude_refs.add(norm_ref(entry["ref_kanglish"]))
+                        if entry.get("audio_md5"):
+                            exclude_audio_hashes.add(str(entry["audio_md5"]).lower())
+                break
     if not exclude_refs and args.hf_dataset_repo:
         dl_manifest = hf_hub_download(
             repo_id=args.hf_dataset_repo,
             filename="multi_accent_manifest.jsonl",
             repo_type="dataset",
-            token=hf_token,
+            token=hf_read_token,
             local_dir=f"/tmp/mallige_manifest_r{local_rank}",
         )
         for line in Path(dl_manifest).read_text(encoding="utf-8").splitlines():
             if line.strip():
-                exclude_refs.add(str(json.loads(line).get("ref", "")).strip())
+                entry = json.loads(line)
+                exclude_refs.add(norm_ref(entry.get("ref", "")))
+                if entry.get("ref_kanglish"):
+                    exclude_refs.add(norm_ref(entry["ref_kanglish"]))
+                if entry.get("audio_md5"):
+                    exclude_audio_hashes.add(str(entry["audio_md5"]).lower())
+    if len(exclude_audio_hashes) < 800 and args.hf_dataset_repo:
+        remote_guard = hf_hub_download(
+            repo_id=args.hf_dataset_repo,
+            filename="eval_exclusion_hashes.json",
+            repo_type="dataset",
+            token=hf_read_token,
+            local_dir=f"/tmp/mallige_manifest_r{local_rank}",
+        )
+        guard = json.loads(Path(remote_guard).read_text(encoding="utf-8"))
+        eval_guard_count = int(guard.get("clip_count", eval_guard_count))
+        exclude_refs.update(norm_ref(x) for x in guard.get("normalized_references", []) if x)
+        exclude_audio_hashes.update(str(x).lower() for x in guard.get("audio_md5", []) if x)
     if len(exclude_refs) < 800:
         raise RuntimeError(f"Expected >=800 held-out eval refs for leak guard, got {len(exclude_refs)}")
+    # The benchmark manifest normally stores audio_md5. If absent, hash its
+    # referenced WAVs so the same audio cannot leak under a different transcript.
+    if len(exclude_audio_hashes) < 827:
+        manifest_path = next((p for p in manifest_candidates if p and p.is_file()), None)
+        if manifest_path:
+            for line in manifest_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                entry = json.loads(line)
+                audio_path = Path(str(entry.get("audio", entry.get("wav_path", ""))))
+                if not audio_path.is_absolute():
+                    audio_path = ROOT / audio_path
+                if audio_path.is_file():
+                    digest = hashlib.md5()
+                    with audio_path.open("rb") as audio_file:
+                        for block in iter(lambda: audio_file.read(1024 * 1024), b""):
+                            digest.update(block)
+                    exclude_audio_hashes.add(digest.hexdigest())
+    if eval_guard_count != 827 or len(exclude_audio_hashes) < 827:
+        raise RuntimeError(
+            f"Expected exactly 827 held-out clips with complete audio hashes; got {eval_guard_count} clips / {len(exclude_audio_hashes)} hashes. Refusing to train."
+        )
+    verified_audio_hashes: set[str] = set()
+    for gt_path in verified_files:
+        gt_file = pq.ParquetFile(gt_path)
+        if "audio_md5" in gt_file.schema.names:
+            for batch in gt_file.iter_batches(columns=["audio_md5"], batch_size=4096):
+                verified_audio_hashes.update(x for x in batch.column(0).to_pylist() if x)
     if is_main:
         src_desc = f"{len(parquet_files)} local" if parquet_files else f"{len(hf_shard_names)} HF ({args.hf_dataset_repo})"
         print(f"Loaded {src_desc} Parquet shards | excluding {len(exclude_refs)} eval refs", flush=True)
@@ -558,6 +653,8 @@ def main() -> None:
             shuffle_rng = random.Random(42)
             prompt_rng = random.Random(42 + local_rank)
             idx = 0
+            social_kept = 0
+            clean_seen = 0
             tmp_dir = Path(f"/tmp/mallige_shard_r{local_rank}")
             tmp_dir.mkdir(parents=True, exist_ok=True)
             while True:
@@ -573,14 +670,20 @@ def main() -> None:
                                 repo_id=args.hf_dataset_repo,
                                 filename=item,
                                 repo_type="dataset",
-                                token=hf_token,
+                                token=hf_read_token,
                                 local_dir=str(tmp_dir),
                             )
                         )
                         cleanup_path = pf_path
                     try:
                         pfile = pq.ParquetFile(pf_path)
-                        for batch in pfile.iter_batches(batch_size=64, columns=["text", "duration_sec", "wav_bytes", "source"]):
+                        available = set(pfile.schema.names)
+                        required = ["text", "duration_sec", "wav_bytes", "source"]
+                        optional = [name for name in ("pool_origin", "audio_md5", "ref_kanglish") if name in available]
+                        missing = set(required) - available
+                        if missing:
+                            raise RuntimeError(f"Shard {pf_path.name} misses required fields: {sorted(missing)}")
+                        for batch in pfile.iter_batches(batch_size=64, columns=required + optional):
                             rows = batch.to_pylist()
                             shuffle_rng.shuffle(rows)
                             for r in rows:
@@ -589,8 +692,21 @@ def main() -> None:
                                     continue
                                 text = str(r.get("text", "")).strip()
                                 dur = float(r.get("duration_sec", 0.0))
-                                if not text or text in exclude_refs or dur < 0.5 or dur > 30.0:
+                                if (not text or norm_ref(text) in exclude_refs
+                                        or norm_ref(r.get("ref_kanglish", "")) in exclude_refs
+                                        or str(r.get("audio_md5", "")).lower() in exclude_audio_hashes
+                                        or dur < 0.5 or dur > 30.0):
                                     continue
+                                is_verified = str(r.get("pool_origin", "")).lower() == "verified_gt"
+                                if not is_verified and r.get("audio_md5") in verified_audio_hashes:
+                                    continue
+                                social = str(r.get("pool_origin", "")).lower().startswith("youtube") or "youtube" in str(r.get("source", "")).lower() or "shorts" in str(r.get("source", "")).lower()
+                                if social:
+                                    if (social_kept + 1) / max(1, social_kept + clean_seen + 1) > 0.15:
+                                        continue
+                                    social_kept += 1
+                                else:
+                                    clean_seen += 1
                                 style = str(r.get("speech_style") or "casual")
                                 if style not in ("formal", "casual", "kanglish"):
                                     style = "formal" if r.get("source") in ("shrutilipi", "fleurs") else "casual"
@@ -715,7 +831,7 @@ def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     merged.to(device)
     try:
-        ds_eval = load_dataset("google/fleurs", "kn_in", split="test", streaming=True, token=hf_token).cast_column(
+        ds_eval = load_dataset("google/fleurs", "kn_in", split="test", streaming=True, token=hf_read_token).cast_column(
             "audio", Audio(decode=False)
         )
         preds, refs = [], []

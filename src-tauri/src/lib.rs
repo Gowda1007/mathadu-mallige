@@ -1,6 +1,7 @@
 mod app_context;
 pub mod asr;
 mod fonts;
+pub mod indic_ctc;
 mod injector;
 mod keymaps;
 mod server;
@@ -97,7 +98,10 @@ fn open_official_font_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn install_font_bytes(filename: String, bytes: Vec<u8>) -> Result<fonts::FontInstallResult, String> {
+fn install_font_bytes(
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<fonts::FontInstallResult, String> {
     fonts::install_font_bytes(&filename, &bytes)
 }
 
@@ -439,8 +443,7 @@ async fn transcribe_phone_audio(
 
 #[tauri::command]
 fn render_qr_svg(content: String) -> Result<String, String> {
-    if content.len() > 2048
-        || !(content.starts_with("https://") || content.starts_with("http://"))
+    if content.len() > 2048 || !(content.starts_with("https://") || content.starts_with("http://"))
     {
         return Err("QR links must be HTTP or HTTPS and no longer than 2048 bytes.".into());
     }
@@ -488,7 +491,9 @@ fn open_mic_privacy_settings() -> Result<(), String> {
         std::process::Command::new("gnome-control-center")
             .arg("sound")
             .spawn()
-            .map_err(|_| "Open your system Sound / Privacy settings to allow microphone access.".to_owned())?;
+            .map_err(|_| {
+                "Open your system Sound / Privacy settings to allow microphone access.".to_owned()
+            })?;
         Ok(())
     }
 }
@@ -502,7 +507,12 @@ struct PetalsOverlayPayload {
 }
 
 #[tauri::command]
-async fn sync_petals_overlay(app: AppHandle, active: bool, flower: String, dark: bool) -> Result<(), String> {
+async fn sync_petals_overlay(
+    app: AppHandle,
+    active: bool,
+    flower: String,
+    dark: bool,
+) -> Result<(), String> {
     if let Some(overlay) = app.get_webview_window("petals-overlay") {
         let _ = overlay.set_ignore_cursor_events(true);
         if active {
@@ -510,7 +520,14 @@ async fn sync_petals_overlay(app: AppHandle, active: bool, flower: String, dark:
         } else {
             let _ = overlay.hide();
         }
-        let _ = overlay.emit("petals_overlay_update", PetalsOverlayPayload { active, flower, dark });
+        let _ = overlay.emit(
+            "petals_overlay_update",
+            PetalsOverlayPayload {
+                active,
+                flower,
+                dark,
+            },
+        );
         return Ok(());
     }
 
@@ -548,7 +565,14 @@ async fn sync_petals_overlay(app: AppHandle, active: bool, flower: String, dark:
 
     let _ = overlay.set_ignore_cursor_events(true);
     let _ = overlay.show();
-    let _ = overlay.emit("petals_overlay_update", PetalsOverlayPayload { active, flower, dark });
+    let _ = overlay.emit(
+        "petals_overlay_update",
+        PetalsOverlayPayload {
+            active,
+            flower,
+            dark,
+        },
+    );
     Ok(())
 }
 
@@ -628,7 +652,9 @@ fn focus_typing_target() {
 }
 
 #[tauri::command]
-fn get_typing_layout(state: tauri::State<'_, typing_engine::TypingEngineState>) -> typing_engine::TypingLayout {
+fn get_typing_layout(
+    state: tauri::State<'_, typing_engine::TypingEngineState>,
+) -> typing_engine::TypingLayout {
     state.get_layout()
 }
 
@@ -680,7 +706,9 @@ async fn check_for_app_update() -> Result<String, String> {
         .await
         .map_err(|e| format!("Update check failed: {e}"))?;
     if !output.status.success() {
-        return Ok(format!("Up to date (v{current}) — no published release found yet."));
+        return Ok(format!(
+            "Up to date (v{current}) — no published release found yet."
+        ));
     }
     let json: serde_json::Value =
         serde_json::from_slice(&output.stdout).unwrap_or(serde_json::Value::Null);
@@ -728,7 +756,13 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let show = MenuItem::with_id(app, "show", "Show Full Window", true, None::<&str>)?;
-    let mini = MenuItem::with_id(app, "mini", "Floating Pill (Always on Top)", true, None::<&str>)?;
+    let mini = MenuItem::with_id(
+        app,
+        "mini",
+        "Floating Pill (Always on Top)",
+        true,
+        None::<&str>,
+    )?;
     let reset = MenuItem::with_id(app, "reset", "Reset Session Token", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&unicode, &nudi, &show, &mini, &reset, &quit])?;
