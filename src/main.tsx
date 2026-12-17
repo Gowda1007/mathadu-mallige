@@ -328,9 +328,9 @@ function App() {
       const site = new URL(phoneSiteUrl.trim());
       if (site.protocol !== "https:") throw new Error("Enter the deployed HTTPS phone page address.");
       const allowedPhoneHost = site.hostname.endsWith(".vercel.app")
-        || site.hostname === "mallige.linkpc.net";
+        || site.hostname === "mallige.nithyanandagowda.tech";
       if (!allowedPhoneHost) {
-        throw new Error("Use your Mallige HTTPS Vercel site or mallige.linkpc.net.");
+        throw new Error("Use your Mallige HTTPS Vercel site or mallige.nithyanandagowda.tech.");
       }
       const origin = site.origin;
       setPhoneSiteUrl(origin);
@@ -1672,7 +1672,7 @@ function App() {
                     type="url"
                     inputMode="url"
                     autoComplete="url"
-                    placeholder="https://mallige.linkpc.net"
+                    placeholder="https://mallige.nithyanandagowda.tech"
                     value={phoneSiteUrl}
                     onChange={(event) => {
                       setPhoneSiteUrl(event.target.value);

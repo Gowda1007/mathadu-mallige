@@ -8,7 +8,7 @@ This is the full-stack phone companion for Mathadu Mallige. Deploy this folder a
 2. Add an Upstash Redis database from the Vercel Marketplace. Connect it to this project and expose its `REDIS_URL` environment variable. Redis Pub/Sub carries room messages between Vercel function instances; process memory alone cannot do that reliably.
 3. Add these environment variables for Production, Preview, and Development as appropriate:
 
-   - `MALLIGE_PHONE_SITE_URL` — the public HTTPS origin, such as `https://mallige.linkpc.net`.
+   - `MALLIGE_PHONE_SITE_URL` — the public HTTPS origin, such as `https://mallige.nithyanandagowda.tech`.
    - `MALLIGE_PAIRING_SIGNING_KEY` — a base64-encoded random key containing at least 32 bytes. Generate one locally with PowerShell:
 
      ```powershell
