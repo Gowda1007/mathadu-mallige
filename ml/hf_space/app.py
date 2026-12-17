@@ -67,13 +67,12 @@ with gr.Blocks(title="Mathadu Mallige Cloud ASR") as demo:
 app = gr.mount_gradio_app(api, demo, path="/ui", ssr_mode=False)
 
 if __name__ == "__main__":
-    try:
-        from spaces import zero as _spaces_zero
-
-        if hasattr(_spaces_zero, "startup"):
-            _spaces_zero.startup()
-            print("[app] ZeroGPU startup report sent", flush=True)
-    except Exception as err:
-        print(f"[app] ZeroGPU startup skipped: {err!r}", flush=True)
-
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
+    app, _, _ = demo.launch(
+        server_name="0.0.0.0",
+        server_port=int(os.environ.get("PORT", "7860")),
+        ssr_mode=False,
+        prevent_thread_lock=True,
+    )
+    app.add_api_route("/health", health, methods=["GET"])
+    app.add_api_route("/transcribe", transcribe, methods=["POST"])
+    demo.block_thread()
