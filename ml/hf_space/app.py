@@ -6,8 +6,19 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 import gradio as gr
 import uvicorn
-
+import spaces
 from server import ASR_SEMAPHORE, ASR_TOKEN, OnnxKannadaAsr
+
+@spaces.GPU
+def _zerogpu_noop() -> str:
+    return "ready"
+
+with gr.Blocks(title="Mathadu Mallige Cloud ASR") as demo:
+    gr.Markdown("## Mathadu Mallige Cloud ASR Worker\nEndpoints: `GET /health`, `POST /transcribe?mode=casual`")
+    btn = gr.Button("Status", visible=False)
+    out = gr.Textbox(visible=False)
+    btn.click(fn=_zerogpu_noop, outputs=out)
+
 
 ENGINE: OnnxKannadaAsr | None = None
 api = FastAPI(title="Mathadu Mallige Cloud ASR")
@@ -18,6 +29,11 @@ def get_engine() -> OnnxKannadaAsr:
     if ENGINE is None:
         ENGINE = OnnxKannadaAsr()
     return ENGINE
+
+
+@api.api_route("/", methods=["GET", "HEAD"])
+def root() -> dict[str, str]:
+    return {"status": "ok"}
 
 
 @api.get("/health")
@@ -50,8 +66,7 @@ async def transcribe(
 with gr.Blocks(title="Mathadu Mallige Cloud ASR") as demo:
     gr.Markdown("## Mathadu Mallige Cloud ASR Worker\nEndpoints: `GET /health`, `POST /transcribe?mode=casual`")
 
-app = gr.mount_gradio_app(api, demo, path="/")
+app = gr.mount_gradio_app(api, demo, path="/ui", ssr_mode=False)
 
 if __name__ == "__main__":
-    get_engine()
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
