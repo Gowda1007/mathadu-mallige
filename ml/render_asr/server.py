@@ -57,7 +57,10 @@ class OnnxKannadaAsr:
     def __init__(self) -> None:
         model_path = ensure_model_files()
         self.processor = WhisperProcessor.from_pretrained(str(model_path))
-        self.prompt_tokens = json.loads((model_path / "prompt_tokens.json").read_text(encoding="utf-8"))
+        prompt_path = model_path / "prompt_tokens.json"
+        self.prompt_tokens = (
+            json.loads(prompt_path.read_text(encoding="utf-8")) if prompt_path.exists() else {}
+        )
         cfg = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
         self.decoder_start_id = int(cfg.get("decoder_start_token_id", 50258))
         self.eos_id = int(cfg.get("eos_token_id", 50257))
