@@ -24,6 +24,8 @@ tsconfig.tsbuildinfo
 *handoff*.md
 .env
 .env.*
+.claude/
+PROGRESS.md
 .idea/
 .vscode/
 *.swp

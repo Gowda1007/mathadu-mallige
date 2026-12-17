@@ -159,7 +159,7 @@ fn toggle_compact_mode(app: AppHandle, compact: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let (pill_w, pill_h, min_w, min_h) = (220.0_f64, 36.0_f64, 200.0_f64, 34.0_f64);
     #[cfg(not(target_os = "macos"))]
-    let (pill_w, pill_h, min_w, min_h) = (240.0_f64, 44.0_f64, 220.0_f64, 40.0_f64);
+    let (pill_w, pill_h, min_w, min_h) = (276.0_f64, 46.0_f64, 240.0_f64, 42.0_f64);
 
     if compact {
         let _ = window.unmaximize();
@@ -784,7 +784,7 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show_qr_window(tray.app_handle());
+                let _ = tray.app_handle().emit("global_toggle_mic", ());
             }
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -936,7 +936,9 @@ pub fn run() {
             println!("Mobile voice bridge listening at {}", info.lan_url);
             app.manage(state.clone());
             build_tray(app)?;
-            if std::env::args().any(|a| a == "--minimized") {
+            if std::env::args().any(|a| a == "--show-window") {
+                show_qr_window(app.handle());
+            } else if std::env::args().any(|a| a == "--minimized") {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
                 }
