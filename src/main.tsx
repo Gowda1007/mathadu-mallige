@@ -233,6 +233,8 @@ function App() {
     const saved = localStorage.getItem("pill_intensity");
     return saved === "gentle" || saved === "vivid" ? saved : "balanced";
   });
+  const [pillPinned, setPillPinned] = useState<boolean>(() => localStorage.getItem("pill_pinned") === "true");
+  const pillDragOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [audioLevel, setAudioLevel] = useState(0);
   const [typingPulse, setTypingPulse] = useState(false);
   const [pcMicName, setPcMicName] = useState<string | null>(null);
@@ -788,7 +790,9 @@ function App() {
         setTypingPulse(true);
         window.setTimeout(() => setTypingPulse(false), 450);
         setTestVerified(true);
-        if (!compact) window.setTimeout(() => void setFloatingPill(true), 500);
+        if (compact && !pillPinned) {
+          window.setTimeout(() => void minimizeToTray(), 900);
+        }
         setPcMicStatus(`${t.asrTranscribed} ${transcript}`);
       } catch (reason) {
         setPcMicStatus(String(reason));
@@ -808,6 +812,7 @@ function App() {
       setPcListening(true);
       setTestVerified(false);
       setPcMicStatus(t.asrListening);
+      void setFloatingPill(true);
     } catch (reason) {
       void invoke("stop_native_pc_mic").catch(() => {});
       setPcListening(false);
@@ -896,7 +901,23 @@ function App() {
               ? t.pillPhoneLive
               : t.pillReady;
     return (
-      <main className="pill-shell" data-tauri-drag-region onMouseDown={(e) => void startDrag(e)} onDoubleClick={() => void setFloatingPill(false)}>
+      <main
+        className={`pill-shell ${pcListening ? "is-listening" : ""} ${typingPulse ? "is-typing" : ""}`}
+        data-tauri-drag-region
+        onMouseDown={(e) => {
+          pillDragOriginRef.current = { x: e.clientX, y: e.clientY };
+          void startDrag(e);
+        }}
+        onClick={(e) => {
+          const el = e.target as HTMLElement | null;
+          if (el?.closest("button, a, input, select, textarea, label")) return;
+          const origin = pillDragOriginRef.current;
+          pillDragOriginRef.current = null;
+          if (origin && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 5) return;
+          void setFloatingPill(false);
+        }}
+        title="Click to open Settings · Drag to move"
+      >
         <button
           type="button"
           className="pill-anim-btn"
@@ -948,17 +969,27 @@ function App() {
             </span>
           )}
         </button>
+        <span className={`pill-dot ${asrStatus?.asrReady ? "is-ready" : ""}`} title={asrStatus?.asrReady ? "Offline ASR ready" : "ASR loading"} />
         <span className="pill-state" data-tauri-drag-region>{statusText}</span>
         <button
           type="button"
-          className="pill-btn"
-          onClick={() => void changeMode(mode === "unicode" ? "nudi" : "unicode")}
-          title={`App: ${appCtx?.processName || "auto"} (${appCtx?.recommendedMode || mode}) — click to toggle Unicode / Legacy`}
+          className={`pill-btn ${pcListening ? "is-active" : ""}`}
+          onClick={() => void toggleLocalPcMic()}
+          title={pcListening ? "Stop listening" : "Start listening"}
         >
-          {(appCtx?.isLegacyDtp ? "nudi" : mode) === "unicode" ? "ಕ" : "N"}
+          {pcListening ? "⏹" : "🎙"}
         </button>
-        <button type="button" className="pill-btn" onClick={() => void setFloatingPill(false)} title="Expand">
-          ⤢
+        <button
+          type="button"
+          className={`pill-btn ${pillPinned ? "is-pinned" : ""}`}
+          onClick={() => {
+            const next = !pillPinned;
+            setPillPinned(next);
+            localStorage.setItem("pill_pinned", String(next));
+          }}
+          title={pillPinned ? "Pinned (click to auto-hide when idle)" : "Auto-hides when idle (click to pin)"}
+        >
+          📌
         </button>
       </main>
     );
