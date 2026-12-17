@@ -17,28 +17,48 @@ from scipy.signal import resample_poly
 from transformers import WhisperProcessor
 
 MODEL_DIR = Path(os.environ.get("MODEL_DIR", "/app/model"))
-HF_MODEL_REPO = os.environ.get("HF_MODEL_REPO", "").strip()
+HF_MODEL_REPO = os.environ.get("HF_MODEL_REPO", "nithyanandagowda/mathadu-mallige-checkpoints-v2").strip()
+HF_SUBDIR = os.environ.get("HF_MODEL_SUBDIR", "export/kannada-asr-int8").strip().strip("/")
 ASR_TOKEN = os.environ.get("RENDER_ASR_TOKEN", "").strip()
 ASR_SEMAPHORE = threading.Semaphore(2)
 
 
-def ensure_model_files() -> None:
+def resolve_model_dir() -> Path:
     if (MODEL_DIR / "encoder_model_quantized.onnx").exists():
-        return
+        return MODEL_DIR
+    if HF_SUBDIR and (MODEL_DIR / HF_SUBDIR / "encoder_model_quantized.onnx").exists():
+        return MODEL_DIR / HF_SUBDIR
+    return MODEL_DIR
+
+
+def ensure_model_files() -> Path:
+    resolved = resolve_model_dir()
+    if (resolved / "encoder_model_quantized.onnx").exists():
+        return resolved
     if not HF_MODEL_REPO:
         raise RuntimeError("MODEL_DIR missing ONNX files and HF_MODEL_REPO is not set.")
     from huggingface_hub import snapshot_download
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    snapshot_download(repo_id=HF_MODEL_REPO, local_dir=str(MODEL_DIR))
+    patterns = [f"{HF_SUBDIR}/*"] if HF_SUBDIR else None
+    snapshot_download(
+        repo_id=HF_MODEL_REPO,
+        local_dir=str(MODEL_DIR),
+        allow_patterns=patterns,
+        token=os.environ.get("HF_TOKEN") or None,
+    )
+    resolved = resolve_model_dir()
+    if not (resolved / "encoder_model_quantized.onnx").exists():
+        raise RuntimeError(f"ONNX model files not found under {resolved}")
+    return resolved
 
 
 class OnnxKannadaAsr:
     def __init__(self) -> None:
-        ensure_model_files()
-        self.processor = WhisperProcessor.from_pretrained(str(MODEL_DIR))
-        self.prompt_tokens = json.loads((MODEL_DIR / "prompt_tokens.json").read_text(encoding="utf-8"))
-        cfg = json.loads((MODEL_DIR / "config.json").read_text(encoding="utf-8"))
+        model_path = ensure_model_files()
+        self.processor = WhisperProcessor.from_pretrained(str(model_path))
+        self.prompt_tokens = json.loads((model_path / "prompt_tokens.json").read_text(encoding="utf-8"))
+        cfg = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
         self.decoder_start_id = int(cfg.get("decoder_start_token_id", 50258))
         self.eos_id = int(cfg.get("eos_token_id", 50257))
         self.kn_id = int(self.processor.tokenizer.convert_tokens_to_ids("<|kn|>"))
@@ -48,12 +68,12 @@ class OnnxKannadaAsr:
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = int(os.environ.get("ORT_THREADS", "2"))
         self.enc = ort.InferenceSession(
-            str(MODEL_DIR / "encoder_model_quantized.onnx"), opts, providers=["CPUExecutionProvider"]
+            str(model_path / "encoder_model_quantized.onnx"), opts, providers=["CPUExecutionProvider"]
         )
         self.dec = ort.InferenceSession(
-            str(MODEL_DIR / "decoder_model_quantized.onnx"), opts, providers=["CPUExecutionProvider"]
+            str(model_path / "decoder_model_quantized.onnx"), opts, providers=["CPUExecutionProvider"]
         )
-        past = MODEL_DIR / "decoder_with_past_model_quantized.onnx"
+        past = model_path / "decoder_with_past_model_quantized.onnx"
         self.dec_past = (
             ort.InferenceSession(str(past), opts, providers=["CPUExecutionProvider"])
             if past.exists()
