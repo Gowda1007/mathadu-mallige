@@ -7,9 +7,12 @@
 /target/
 /ml/data/
 /ml/kaggle_output/export/
+/ml/kaggle_output/export-v2/
+/ml/kaggle_output/checkpoints/
 /ml/kaggle_output/.cache/
 /ml/kaggle_output/monitor/
 /ml/kaggle_output/shard_check/
+/ml/kaggle_output/v3_indic_conformer_83.json
 tsconfig.tsbuildinfo
 .agents/budget_state.json
 .agents/heartbeat.json
@@ -17,7 +20,8 @@ tsconfig.tsbuildinfo
 *.pyc
 /ml/kaggle_output/*.log
 /ml/kaggle_export_recovery/logs/
-/ml/HANDOFF_NEXT_STEPS.md
+*HANDOFF*.md
+*handoff*.md
 .env
 .env.*
 .idea/

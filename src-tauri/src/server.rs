@@ -1,8 +1,6 @@
 use crate::asr::{AsrAssets, AsrMode, AsrRuntime};
 use crate::injector::{self, Key};
 use crate::keymaps::{self, CustomKeymap};
-use kannada_codec::LegacyFont;
-use std::sync::atomic::AtomicBool;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -13,9 +11,11 @@ use axum::{
     routing::get,
     Router,
 };
+use kannada_codec::LegacyFont;
 use qrcode::{render::svg, QrCode};
 use rand::distr::{Alphanumeric, SampleString};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::AtomicBool;
 use std::{
     error::Error,
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -205,12 +205,8 @@ impl ServerState {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_else(|_| "nudi".to_owned());
-        let encoded = injector::encode_text_for_mode(
-            text,
-            InputMode::Nudi,
-            &font_id,
-            &self.custom_keymaps,
-        );
+        let encoded =
+            injector::encode_text_for_mode(text, InputMode::Nudi, &font_id, &self.custom_keymaps);
         if let Ok(mut latest) = self.last_test.lock() {
             *latest = (text.to_owned(), encoded);
         }
@@ -274,8 +270,8 @@ fn is_vpn_or_virtual_interface(name: &str, ip: Ipv4Addr) -> bool {
     .iter()
     .any(|kw| lower.contains(kw));
     let octets = ip.octets();
-    let cgnat_or_warp_ip = (octets[0] == 100 && (64..=127).contains(&octets[1]))
-        || ip == Ipv4Addr::new(172, 16, 0, 2);
+    let cgnat_or_warp_ip =
+        (octets[0] == 100 && (64..=127).contains(&octets[1])) || ip == Ipv4Addr::new(172, 16, 0, 2);
     name_match || cgnat_or_warp_ip
 }
 
@@ -600,9 +596,10 @@ async fn transcribe_phone_audio(
 ) -> Result<String, String> {
     let runtime = app.state::<AsrRuntime>().inner().clone();
     let assets = AsrAssets::resolve(app);
-    let text = tauri::async_runtime::spawn_blocking(move || runtime.transcribe(&assets, &samples, mode))
-        .await
-        .map_err(|error| format!("Phone audio ASR worker failed: {error}"))??;
+    let text =
+        tauri::async_runtime::spawn_blocking(move || runtime.transcribe(&assets, &samples, mode))
+            .await
+            .map_err(|error| format!("Phone audio ASR worker failed: {error}"))??;
     if text.is_empty() {
         return Err("No speech was recognized. Try speaking closer to the phone.".to_owned());
     }
@@ -681,13 +678,9 @@ fn route_client_message(message: ClientMessage, mode: InputMode, state: &ServerS
                 })
             }
         }
-        ClientMessage::Draft { text } => injector::inject_text_with_options(
-            &text,
-            mode,
-            &font_id,
-            &state.custom_keymaps,
-            paste,
-        ),
+        ClientMessage::Draft { text } => {
+            injector::inject_text_with_options(&text, mode, &font_id, &state.custom_keymaps, paste)
+        }
         ClientMessage::Action { action } => injector::inject_key(match action {
             QuickAction::Space => Key::Space,
             QuickAction::Enter => Key::Enter,
@@ -769,7 +762,10 @@ mod tests {
             "no-store, max-age=0"
         );
         assert_eq!(
-            response.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+            response
+                .headers()
+                .get(header::X_CONTENT_TYPE_OPTIONS)
+                .unwrap(),
             "nosniff"
         );
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -795,16 +791,31 @@ mod tests {
     #[test]
     fn origin_check_blocks_cross_origin_and_allows_lan_origin() {
         let mut bad_headers = HeaderMap::new();
-        bad_headers.insert(header::ORIGIN, HeaderValue::from_static("https://evil.example"));
-        assert!(!is_allowed_origin(&bad_headers, Ipv4Addr::new(192, 168, 1, 25), 43127));
+        bad_headers.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://evil.example"),
+        );
+        assert!(!is_allowed_origin(
+            &bad_headers,
+            Ipv4Addr::new(192, 168, 1, 25),
+            43127
+        ));
 
         let mut good_headers = HeaderMap::new();
         good_headers.insert(
             header::ORIGIN,
             HeaderValue::from_static("http://192.168.1.25:43127"),
         );
-        assert!(is_allowed_origin(&good_headers, Ipv4Addr::new(192, 168, 1, 25), 43127));
-        assert!(is_allowed_origin(&HeaderMap::new(), Ipv4Addr::new(192, 168, 1, 25), 43127));
+        assert!(is_allowed_origin(
+            &good_headers,
+            Ipv4Addr::new(192, 168, 1, 25),
+            43127
+        ));
+        assert!(is_allowed_origin(
+            &HeaderMap::new(),
+            Ipv4Addr::new(192, 168, 1, 25),
+            43127
+        ));
     }
 
     #[test]
@@ -830,7 +841,13 @@ mod tests {
         let wifi = interface_rank("Wi-Fi", Ipv4Addr::new(192, 168, 43, 12));
         let warp = interface_rank("CloudflareWARP", Ipv4Addr::new(172, 16, 0, 2));
         assert!(wifi < warp);
-        assert!(is_vpn_or_virtual_interface("CloudflareWARP", Ipv4Addr::new(172, 16, 0, 2)));
-        assert!(!is_vpn_or_virtual_interface("Wi-Fi", Ipv4Addr::new(192, 168, 43, 12)));
+        assert!(is_vpn_or_virtual_interface(
+            "CloudflareWARP",
+            Ipv4Addr::new(172, 16, 0, 2)
+        ));
+        assert!(!is_vpn_or_virtual_interface(
+            "Wi-Fi",
+            Ipv4Addr::new(192, 168, 43, 12)
+        ));
     }
 }

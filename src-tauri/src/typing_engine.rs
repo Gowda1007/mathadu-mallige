@@ -89,32 +89,109 @@ fn map_chars(input: &str, mapper: fn(char) -> Option<&'static str>) -> String {
 
 fn kagapa_char(ch: char) -> Option<&'static str> {
     Some(match ch {
-        'a' => "ಅ", 'A' => "ಆ", 'i' => "ಇ", 'I' => "ಈ", 'u' => "ಉ", 'U' => "ಊ",
-        'R' => "ಋ", 'e' => "ಎ", 'E' => "ಏ", 'Y' => "ಐ", 'o' => "ಒ", 'O' => "ಓ", 'V' => "ಔ",
-        'M' => "ಂ", 'H' => "ಃ",
-        'k' => "ಕ", 'K' => "ಖ", 'g' => "ಗ", 'G' => "ಘ", 'Z' => "ಙ",
-        'c' => "ಚ", 'C' => "ಛ", 'j' => "ಜ", 'J' => "ಝ", 'z' => "ಞ",
-        'q' => "ಟ", 'Q' => "ಠ", 'w' => "ಡ", 'W' => "ಢ", 'N' => "ಣ",
-        't' => "ತ", 'T' => "ಥ", 'd' => "ದ", 'D' => "ಧ", 'n' => "ನ",
-        'p' => "ಪ", 'P' => "ಫ", 'b' => "ಬ", 'B' => "ಭ", 'm' => "ಮ",
-        'y' => "ಯ", 'r' => "ರ", 'l' => "ಲ", 'v' => "ವ", 'S' => "ಶ",
-        'x' => "ಷ", 's' => "ಸ", 'h' => "ಹ", 'L' => "ಳ", 'f' => "್",
+        'a' => "ಅ",
+        'A' => "ಆ",
+        'i' => "ಇ",
+        'I' => "ಈ",
+        'u' => "ಉ",
+        'U' => "ಊ",
+        'R' => "ಋ",
+        'e' => "ಎ",
+        'E' => "ಏ",
+        'Y' => "ಐ",
+        'o' => "ಒ",
+        'O' => "ಓ",
+        'V' => "ಔ",
+        'M' => "ಂ",
+        'H' => "ಃ",
+        'k' => "ಕ",
+        'K' => "ಖ",
+        'g' => "ಗ",
+        'G' => "ಘ",
+        'Z' => "ಙ",
+        'c' => "ಚ",
+        'C' => "ಛ",
+        'j' => "ಜ",
+        'J' => "ಝ",
+        'z' => "ಞ",
+        'q' => "ಟ",
+        'Q' => "ಠ",
+        'w' => "ಡ",
+        'W' => "ಢ",
+        'N' => "ಣ",
+        't' => "ತ",
+        'T' => "ಥ",
+        'd' => "ದ",
+        'D' => "ಧ",
+        'n' => "ನ",
+        'p' => "ಪ",
+        'P' => "ಫ",
+        'b' => "ಬ",
+        'B' => "ಭ",
+        'm' => "ಮ",
+        'y' => "ಯ",
+        'r' => "ರ",
+        'l' => "ಲ",
+        'v' => "ವ",
+        'S' => "ಶ",
+        'x' => "ಷ",
+        's' => "ಸ",
+        'h' => "ಹ",
+        'L' => "ಳ",
+        'f' => "್",
         _ => return None,
     })
 }
 
 fn inscript_char(ch: char) -> Option<&'static str> {
     Some(match ch {
-        'k' => "ಕ", 'K' => "ಖ", 'i' => "ಗ", 'I' => "ಘ", 'U' => "ಙ",
-        ';' => "ಚ", ':' => "ಛ", 'p' => "ಜ", 'P' => "ಝ", '}' => "ಞ",
-        '\'' => "ಟ", '"' => "ಠ", '[' => "ಡ", '{' => "ಢ", 'C' => "ಣ",
-        'l' => "ತ", 'L' => "ಥ", 'o' => "ದ", 'O' => "ಧ", 'v' => "ನ",
-        'h' => "ಪ", 'H' => "ಫ", 'y' => "ಬ", 'Y' => "ಭ", 'c' => "ಮ",
-        '/' => "ಯ", 'j' => "ರ", 'n' => "ಲ", 'b' => "ವ", 'M' => "ಶ",
-        '<' => "ಷ", 'm' => "ಸ", 'u' => "ಹ", 'N' => "ಳ", 'd' => "್",
-        'e' => "ಾ", 'f' => "ಿ", 'r' => "ೀ", 'g' => "ು", 't' => "ೂ",
-        'z' => "ೆ", 's' => "ೇ", 'w' => "ೈ", 'a' => "ೋ", 'q' => "ೌ",
-        'x' => "ಂ", '_' => "ಃ",
+        'k' => "ಕ",
+        'K' => "ಖ",
+        'i' => "ಗ",
+        'I' => "ಘ",
+        'U' => "ಙ",
+        ';' => "ಚ",
+        ':' => "ಛ",
+        'p' => "ಜ",
+        'P' => "ಝ",
+        '}' => "ಞ",
+        '\'' => "ಟ",
+        '"' => "ಠ",
+        '[' => "ಡ",
+        '{' => "ಢ",
+        'C' => "ಣ",
+        'l' => "ತ",
+        'L' => "ಥ",
+        'o' => "ದ",
+        'O' => "ಧ",
+        'v' => "ನ",
+        'h' => "ಪ",
+        'H' => "ಫ",
+        'y' => "ಬ",
+        'Y' => "ಭ",
+        'c' => "ಮ",
+        '/' => "ಯ",
+        'j' => "ರ",
+        'n' => "ಲ",
+        'b' => "ವ",
+        'M' => "ಶ",
+        '<' => "ಷ",
+        'm' => "ಸ",
+        'u' => "ಹ",
+        'N' => "ಳ",
+        'd' => "್",
+        'e' => "ಾ",
+        'f' => "ಿ",
+        'r' => "ೀ",
+        'g' => "ು",
+        't' => "ೂ",
+        'z' => "ೆ",
+        's' => "ೇ",
+        'w' => "ೈ",
+        'a' => "ೋ",
+        'q' => "ೌ",
+        'x' => "ಂ",
+        '_' => "ಃ",
         _ => return None,
     })
 }
@@ -129,7 +206,7 @@ mod windows_hook {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, GetKeyState, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU,
-        VK_RWIN, VK_SHIFT, VK_SPACE, VK_RETURN,
+        VK_RETURN, VK_RWIN, VK_SHIFT, VK_SPACE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
@@ -197,11 +274,7 @@ mod windows_hook {
                                 let mapped = convert_hand_typing(active_layout, s);
                                 let (mode, font_id, keymaps, paste) = server.injection_config();
                                 let _ = injector::inject_text_with_options(
-                                    &mapped,
-                                    mode,
-                                    &font_id,
-                                    &keymaps,
-                                    paste,
+                                    &mapped, mode, &font_id, &keymaps, paste,
                                 );
                             }
                         }
@@ -213,7 +286,9 @@ mod windows_hook {
         std::thread::Builder::new()
             .name("mallige-typing-hook".to_string())
             .spawn(|| unsafe {
-                let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0) else {
+                let Ok(hook) =
+                    SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0)
+                else {
                     eprintln!("Failed to install WH_KEYBOARD_LL typing hook");
                     return;
                 };
@@ -244,7 +319,11 @@ mod windows_hook {
         match vk {
             0x41..=0x5A => {
                 let base = (vk - 0x41) as u8;
-                Some(if upper { (b'A' + base) as char } else { (b'a' + base) as char })
+                Some(if upper {
+                    (b'A' + base) as char
+                } else {
+                    (b'a' + base) as char
+                })
             }
             0x30..=0x39 => {
                 let idx = (vk - 0x30) as usize;
@@ -333,7 +412,10 @@ mod tests {
 
     #[test]
     fn converts_phonetic_kagapa_and_inscript() {
-        assert_eq!(convert_hand_typing(TypingLayout::Phonetic, "namaskaara"), "ನಮಸ್ಕಾರ");
+        assert_eq!(
+            convert_hand_typing(TypingLayout::Phonetic, "namaskaara"),
+            "ನಮಸ್ಕಾರ"
+        );
         assert_eq!(convert_hand_typing(TypingLayout::Kagapa, "k"), "ಕ");
         assert_eq!(convert_hand_typing(TypingLayout::Inscript, "k"), "ಕ");
         assert_eq!(convert_hand_typing(TypingLayout::Off, "abc"), "abc");

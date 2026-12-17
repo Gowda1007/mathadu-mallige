@@ -180,8 +180,8 @@ pub fn current_os_name() -> &'static str {
 pub fn user_font_install_dir() -> Result<PathBuf, String> {
     #[cfg(target_os = "windows")]
     {
-        let local_app_data = std::env::var_os("LOCALAPPDATA")
-            .ok_or_else(|| "LOCALAPPDATA is not set".to_owned())?;
+        let local_app_data =
+            std::env::var_os("LOCALAPPDATA").ok_or_else(|| "LOCALAPPDATA is not set".to_owned())?;
         Ok(PathBuf::from(local_app_data)
             .join("Microsoft")
             .join("Windows")
@@ -326,7 +326,8 @@ pub fn scan_font_status() -> FontDetectionReport {
 
 pub fn user_downloads_dir() -> Result<PathBuf, String> {
     #[cfg(target_os = "windows")]
-    let base = std::env::var_os("USERPROFILE").ok_or_else(|| "USERPROFILE is not set".to_owned())?;
+    let base =
+        std::env::var_os("USERPROFILE").ok_or_else(|| "USERPROFILE is not set".to_owned())?;
     #[cfg(not(target_os = "windows"))]
     let base = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_owned())?;
     Ok(PathBuf::from(base).join("Downloads"))
@@ -353,7 +354,10 @@ pub fn scan_downloads_in_dir(dir: &Path) -> Vec<DownloadFontCandidate> {
         if !DOWNLOAD_SCAN_KEYWORDS.iter().any(|kw| norm.contains(kw)) {
             continue;
         }
-        let size_kb = entry.metadata().map(|m| m.len().div_ceil(1024)).unwrap_or(0);
+        let size_kb = entry
+            .metadata()
+            .map(|m| m.len().div_ceil(1024))
+            .unwrap_or(0);
         found.push(DownloadFontCandidate {
             filename: fname.to_owned(),
             path: path.to_string_lossy().into_owned(),
@@ -373,10 +377,12 @@ pub fn scan_downloads_for_fonts() -> Result<Vec<DownloadFontCandidate>, String> 
 pub fn install_font_from_downloads_path(path_str: &str) -> Result<FontInstallResult, String> {
     let downloads = fs::canonicalize(user_downloads_dir()?)
         .map_err(|e| format!("Downloads folder unavailable: {e}"))?;
-    let target = fs::canonicalize(Path::new(path_str))
-        .map_err(|e| format!("Font file not found: {e}"))?;
+    let target =
+        fs::canonicalize(Path::new(path_str)).map_err(|e| format!("Font file not found: {e}"))?;
     if !target.starts_with(&downloads) {
-        return Err("Only files inside your Downloads folder can be installed directly.".to_owned());
+        return Err(
+            "Only files inside your Downloads folder can be installed directly.".to_owned(),
+        );
     }
     let meta = fs::metadata(&target).map_err(|e| format!("Could not read file metadata: {e}"))?;
     if meta.len() > MAX_UPLOAD_BYTES as u64 {
@@ -522,8 +528,7 @@ pub fn install_font_bytes(filename: &str, bytes: &[u8]) -> Result<FontInstallRes
     let mut installed_files = Vec::new();
     for (clean_name, data) in pending {
         let dest = target_dir.join(&clean_name);
-        fs::write(&dest, &data)
-            .map_err(|e| format!("Failed writing {}: {e}", dest.display()))?;
+        fs::write(&dest, &data).map_err(|e| format!("Failed writing {}: {e}", dest.display()))?;
         register_installed_font(&clean_name, &dest)?;
         installed_files.push(clean_name);
     }
@@ -547,12 +552,11 @@ fn register_installed_font(filename: &str, dest: &Path) -> Result<(), String> {
         },
     };
 
-    let subkey: Vec<u16> = std::ffi::OsStr::new(
-        r"Software\Microsoft\Windows NT\CurrentVersion\Fonts",
-    )
-    .encode_wide()
-    .chain(std::iter::once(0))
-    .collect();
+    let subkey: Vec<u16> =
+        std::ffi::OsStr::new(r"Software\Microsoft\Windows NT\CurrentVersion\Fonts")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
 
     let stem = Path::new(filename)
         .file_stem()
@@ -589,10 +593,8 @@ fn register_installed_font(filename: &str, dest: &Path) -> Result<(), String> {
         if res.is_err() {
             return Err("Could not open HKCU Fonts registry key".to_owned());
         }
-        let byte_slice = std::slice::from_raw_parts(
-            value_data.as_ptr().cast::<u8>(),
-            value_data.len() * 2,
-        );
+        let byte_slice =
+            std::slice::from_raw_parts(value_data.as_ptr().cast::<u8>(), value_data.len() * 2);
         let set_res = RegSetValueExW(
             hkey,
             PCWSTR(value_name.as_ptr()),

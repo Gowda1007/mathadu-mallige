@@ -40,6 +40,7 @@ fn main() -> Result<(), String> {
         model_dir: model_dir.clone(),
         lexicon_db: db_dir.join("kannada_32district_lexicon.db"),
         suite_db: db_dir.join("kannada_ai_suite.db"),
+        dialect_lexicon: db_dir.join("dialect_lexicon_v3.json"),
     };
     if !assets.status().asr_ready {
         return Err(format!("Local model or lexicon resources are missing: {}", model_dir.display()));

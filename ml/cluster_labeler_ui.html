@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mathadu Mallige — YouTube Review</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --border:#334155; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .wrap { max-width: 1220px; margin: 0 auto; }
+    header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px; }
+    .tabs { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+    .tab { background:var(--card); color:var(--muted); border:1px solid var(--border); padding:9px 16px; border-radius:8px; cursor:pointer; font-weight:600; }
+    .tab.active { background:var(--accent); color:#0f172a; border-color:var(--accent); }
+    .pill { background: var(--card); border:1px solid var(--border); border-radius:999px; padding:6px 12px; font-size:13px; color:var(--muted); }
+    .grid { display:grid; grid-template-columns: 280px 1fr; gap:16px; }
+    .list { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px; max-height:74vh; overflow:auto; }
+    .c-item { padding:10px; border-radius:8px; cursor:pointer; border:1px solid transparent; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; }
+    .c-item:hover { background:#273549; }
+    .c-item.active { border-color:var(--accent); background:#172554; }
+    .badge { font-size:11px; padding:2px 8px; border-radius:999px; background:#334155; color:#e2e8f0; }
+    .badge.done { background:#14532d; color:#86efac; }
+    .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; }
+    .sample { background:#0f172a; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
+    .compare { display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-top:8px; }
+    audio { width:100%; height:36px; margin-top:4px; }
+    .regions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+    button.reg { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px; cursor:pointer; font-size:13px; }
+    button.reg:hover { border-color:var(--accent); }
+    button.reg.selected { background:var(--accent); color:#0f172a; font-weight:600; border-color:var(--accent); }
+    input[type=text], select { padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:#0f172a; color:var(--text); }
+    .muted { color:var(--muted); font-size:13px; }
+    .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin-bottom:18px; }
+    .stat-card { background:#0f172a; border:1px solid var(--border); border-radius:10px; padding:14px; }
+    .stat-val { font-size:24px; font-weight:700; color:var(--accent); }
+    .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+    .sample.review-active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+    textarea { font: inherit; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h2 style="margin:0">YouTube Shorts &amp; Yatra Review</h2>
+      <div class="muted">Review flagged YouTube clips, correct transcripts and dialects, then save verified ground truth.</div>
+    </div>
+    <div id="stats" class="pill">YouTube review · 20 clips per batch</div>
+  </header>
+
+  <div class="tabs"><button class="tab active">YouTube Shorts &amp; Yatra Review</button></div>
+
+  <div id="tab-pool" class="panel">
+    <div id="poolCards" class="cards">Loading inventory...</div>
+    <div class="toolbar">
+      <select id="poolOrigin" onchange="loadMasterClips(0)">
+        <option value="">All Origins</option>
+        <option value="v2_clean">v2_clean (87,370)</option>
+        <option value="rejected_unintelligible">rejected_unintelligible (1,908)</option>
+        <option value="youtube_missing_regions">youtube_missing_regions (221)</option>
+      </select>
+      <select id="poolDistrict" onchange="loadMasterClips(0)"><option value="">All Districts</option></select>
+      <input id="poolSearch" type="text" placeholder="Search Kannada text or district..." onkeydown="if(event.key==='Enter') loadMasterClips(0)" style="flex:1; min-width:220px" />
+      <button class="reg" onclick="loadMasterClips(0)">Search</button>
+    </div>
+    <div id="poolClipList"></div>
+  </div>
+
+  <div id="tab-neural" class="panel" style="display:none">
+    <div id="neuralList">Loading Before/After neural samples...</div>
+  </div>
+
+  <div id="tab-clusters" class="grid" style="display:none">
+    <div class="list" id="clusterList"></div>
+    <div class="panel" id="detailPanel">Loading clusters...</div>
+  </div>
+
+  <div id="tab-diffs" class="panel" style="display:none">
+    <h3 style="margin-top:0">Dialect &amp; Kanglish Differences Across Master Repo</h3>
+    <div id="diffTable" style="margin-bottom:24px">Loading dialect differences...</div>
+    <h3>social creator Roleplay Accent Timestamps (Video On-Screen Text OCR)</h3>
+    <div id="creatorTimeline">Loading social creator roleplay timeline...</div>
+  </div>
+  <div id="tab-unknown" class="panel">
+    <h3>YouTube / Shorts Review Gate</h3>
+    <div class="muted">Review unmapped OCR segments and neural segments below 0.85 agreement. This is the required review lane before training on corrected YouTube transcripts.</div>
+    <div class="toolbar"><button class="reg" onclick="loadUnknown(true)">Refresh queue</button><span id="unknownCount" class="muted"></span><span class="muted">Keys: J next · K previous · T transcript · Ctrl+Enter save</span></div>
+    <div id="unknownQueue">Loading review queue…</div>
+    <button id="loadMoreUnknown" class="reg" style="display:none" onclick="loadUnknown(false)">Load more review items</button>
+    <hr style="border-color:var(--border);margin:24px 0">
+    <h3>Dialect phrase → Standard Kannada meaning</h3>
+    <div class="toolbar"><select id="mapDialect"></select><input id="mapPhrase" type="text" placeholder="Dialect word / phrase"><input id="mapMeaning" type="text" placeholder="Standard Kannada meaning"><button class="reg" onclick="saveMapping()">Save mapping</button></div>
+    <div id="mappingList" class="muted"></div>
+    <h3>Custom dialect / accent</h3>
+    <div class="toolbar"><input id="newDialect" type="text" placeholder="e.g., Kundapura, Havyaka, Arebhashe"><button class="reg" onclick="addDialect()">+ New Dialect</button></div>
+  </div>
+</div>
+
+<script>
+const REGIONS = ["Kittur Karnataka", "Kalyana Karnataka", "Old Mysuru", "Karavali / Coastal", "Malnad & Central", "Bengaluru & East", "Kanglish / Urban", "Standard / Formal", "News / Radio"];
+let DATA = null, ACTIVE_ID = 0;
+let DIALECTS = [];
+let UNKNOWN_OFFSET = 0;
+let ACTIVE_REVIEW_INDEX = -1;
+function esc(x) { return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-pool').style.display = name === 'pool' ? 'block' : 'none';
+  document.getElementById('tab-neural').style.display = name === 'neural' ? 'block' : 'none';
+  document.getElementById('tab-clusters').style.display = name === 'clusters' ? 'grid' : 'none';
+  document.getElementById('tab-diffs').style.display = name === 'diffs' ? 'block' : 'none';
+  document.getElementById('tab-unknown').style.display = name === 'unknown' ? 'block' : 'none';
+  if (name === 'neural') loadNeuralSamples();
+  if (name === 'clusters') loadClusters();
+  if (name === 'diffs') loadDiffsAndTimeline();
+  if (name === 'unknown') { loadUnknown(); loadMappings(); }
+}
+
+async function refreshDialects() {
+  DIALECTS = (await (await fetch('/api/dialects')).json()).dialects || [];
+  const options = DIALECTS.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  document.querySelectorAll('.dialect-select').forEach(s => { const v=s.value; s.innerHTML=options; s.value=DIALECTS.includes(v)?v:''; });
+  document.getElementById('mapDialect').innerHTML=options;
+}
+function setReviewLane(lane) {
+  REVIEW_LANE = lane === 'master' ? 'master' : 'youtube';
+  document.getElementById('ytReviewBtn').classList.toggle('selected', REVIEW_LANE==='youtube');
+  document.getElementById('masterReviewBtn').classList.toggle('selected', REVIEW_LANE==='master');
+  document.querySelector('#tab-unknown h3').textContent = REVIEW_LANE==='youtube' ? 'YouTube / Shorts Review Gate' : 'Optional Master-Pool Sample';
+  loadUnknown(true);
+}
+async function loadUnknown(reset=true) {
+  if (reset) { UNKNOWN_OFFSET=0; document.getElementById('unknownQueue').innerHTML=''; }
+  await refreshDialects();
+  const data = await (await fetch(`/api/unidentified?source=youtube&offset=${UNKNOWN_OFFSET}&limit=20`)).json();
+  const laneLabel='YouTube gate';
+  document.getElementById('unknownCount').textContent = `${data.verified_total} / ${data.review_total} ${laneLabel} reviewed · ${data.pending_total} pending · showing ${Math.min(UNKNOWN_OFFSET+data.items.length,data.total)}`;
+  const html = data.items.map((x,j) => { const i=UNKNOWN_OFFSET+j;
+    const isYt=x.kind==='youtube';
+    const video=(isYt || x.kind==='neural') && x.video_id ? `<div class="compare"><video controls preload="metadata" style="width:100%" src="/youtube/video_ocr/videos/${encodeURIComponent(x.video_id)}.mp4#t=${Number(x.start_sec)||0}"></video><iframe title="YouTube reference" width="100%" height="240" src="https://www.youtube.com/embed/${encodeURIComponent(x.video_id)}?start=${Math.floor(Number(x.start_sec)||0)}" allowfullscreen></iframe></div>`:'';
+    const raw=x.raw_audio?`/youtube/${x.raw_audio}#t=${Number(x.start_sec)||0},${Number(x.end_sec)||0}`:x.kind==='neural'?`/api/neural_wav?kind=raw&shard=${encodeURIComponent(x.shard)}&row=${x.row}`:(isYt?'':'/api/master_wav?shard='+encodeURIComponent(x.shard)+'&row='+x.row);
+    const clean=x.clean_audio?(x.clean_audio.startsWith('/api/')?x.clean_audio:`/youtube/${x.clean_audio}`):x.kind==='neural'?`/api/neural_wav?kind=clean&shard=${encodeURIComponent(x.shard)}&row=${x.row}`:'';
+    return `<section class="sample" data-review-index="${i}" onclick="activateReview(${i})"><div class="muted"><b>${esc(x.kind)} · ${esc(x.id)}</b> · ${esc(x.pool_origin||x.title||'')} · agreement ${esc(x.agreement??'unknown')}</div>${video}<div class="compare"><div>Raw audio<audio controls preload="none" src="${esc(raw)}"></audio></div><div>Neural-cleaned audio<audio controls preload="none" src="${esc(clean)}"></audio></div></div><label>Start sec <input id="start-${i}" type="number" step="0.1" value="${Number(x.start_sec)||0}"></label> <label>End sec <input id="end-${i}" type="number" step="0.1" value="${Number(x.end_sec)||0}"></label><textarea id="text-${i}" rows="3" style="width:100%;margin-top:8px;background:#0f172a;color:var(--text)" placeholder="Correct timestamped transcript">${esc(x.text)}</textarea><div class="toolbar"><select id="dialect-${i}" class="dialect-select"></select><input id="meaning-${i}" type="text" placeholder="Standard Kannada meaning (optional)"><button class="reg" onclick="event.stopPropagation();verifyItem(${i})">Save as verified ground truth</button></div><input type="hidden" id="item-${i}" value="${esc(JSON.stringify(x))}"></section>`;
+  }).join('');
+  if (html) document.getElementById('unknownQueue').insertAdjacentHTML('beforeend', html);
+  if (!data.total) document.getElementById('unknownQueue').innerHTML=data.review_total?(REVIEW_LANE==='youtube'?'<div class="muted">All discovered YouTube review items have verified ground truth. This review gate is complete.</div>':'<div class="muted">The optional sample has no pending items.</div>'):'<div class="muted">No items found in this lane.</div>';
+  UNKNOWN_OFFSET += data.items.length;
+  document.getElementById('loadMoreUnknown').style.display=UNKNOWN_OFFSET<data.total?'inline-block':'none';
+  await refreshDialects();
+}
+async function verifyItem(i) {
+  const x=JSON.parse(document.getElementById(`item-${i}`).value);
+  const res=await fetch('/api/verified',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...x,text:document.getElementById(`text-${i}`).value,dialect:document.getElementById(`dialect-${i}`).value,start_sec:Number(document.getElementById(`start-${i}`).value),end_sec:Number(document.getElementById(`end-${i}`).value),standard_meaning:document.getElementById(`meaning-${i}`).value})});
+  const out=await res.json(); if(!res.ok) alert(out.error||'Save failed'); else { alert('Saved as ground truth.'); loadUnknown(); }
+}
+function activateReview(i) {
+  ACTIVE_REVIEW_INDEX = i;
+  document.querySelectorAll('.sample[data-review-index]').forEach(card => card.classList.toggle('review-active', Number(card.dataset.reviewIndex) === i));
+}
+function reviewCards() { return [...document.querySelectorAll('.sample[data-review-index]')]; }
+function moveReview(delta) {
+  const cards=reviewCards(); if(!cards.length)return;
+  let pos=cards.findIndex(c=>Number(c.dataset.reviewIndex)===ACTIVE_REVIEW_INDEX);
+  pos=Math.max(0,Math.min(cards.length-1,(pos<0?0:pos)+delta));
+  const card=cards[pos], i=Number(card.dataset.reviewIndex); activateReview(i); card.scrollIntoView({behavior:'smooth',block:'center'});
+}
+document.addEventListener('keydown', e => {
+  const tag=(e.target.tagName||'').toUpperCase();
+  if(e.ctrlKey && e.key==='Enter') { const card=e.target.closest?.('.sample[data-review-index]') || document.querySelector(`.sample[data-review-index="${ACTIVE_REVIEW_INDEX}"]`); if(card){e.preventDefault();verifyItem(Number(card.dataset.reviewIndex));} return; }
+  if(e.altKey||e.ctrlKey||e.metaKey||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(tag))return;
+  if(e.key.toLowerCase()==='j'){e.preventDefault();moveReview(1);}
+  if(e.key.toLowerCase()==='k'){e.preventDefault();moveReview(-1);}
+  if(e.key.toLowerCase()==='t'){e.preventDefault();const i=ACTIVE_REVIEW_INDEX<0?Number(reviewCards()[0]?.dataset.reviewIndex):ACTIVE_REVIEW_INDEX;document.getElementById(`text-${i}`)?.focus();}
+});
+async function addDialect(){const name=document.getElementById('newDialect').value.trim();if(!name)return;await fetch('/api/dialect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});document.getElementById('newDialect').value='';await refreshDialects();}
+async function saveMapping(){const body={dialect:document.getElementById('mapDialect').value,phrase:document.getElementById('mapPhrase').value,standard_meaning:document.getElementById('mapMeaning').value};const r=await fetch('/api/mapping',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok){alert((await r.json()).error);return;}document.getElementById('mapPhrase').value='';document.getElementById('mapMeaning').value='';loadMappings();}
+async function loadMappings(){const d=await(await fetch('/api/mappings')).json();document.getElementById('mappingList').textContent=(d.mappings||[]).map(m=>`${m.dialect}: ${m.phrase} → ${m.standard_meaning}`).join(' · ');}
+
+async function loadPool() {
+  const inv = await (await fetch("/api/inventory")).json();
+  if (!inv.pending) {
+    const origins = Object.entries(inv.by_pool_origin || {}).map(([k, v]) =>
+      `<div class="stat-card"><div class="muted">${k}</div><div class="stat-val">${v.clips.toLocaleString()}</div><div class="muted">${v.hours} hrs</div></div>`).join("");
+    document.getElementById("poolCards").innerHTML =
+      `<div class="stat-card"><div class="muted">Master Repo Total</div><div class="stat-val">${inv.total_clips.toLocaleString()}</div><div class="muted">${inv.total_hours} hrs</div></div>` + origins;
+    document.getElementById("stats").textContent = `Master Repo: ${inv.total_clips.toLocaleString()} clips (${inv.total_hours}h)`;
+    const distSel = document.getElementById("poolDistrict");
+    if (distSel.options.length <= 1) {
+      distSel.innerHTML = `<option value="">All Districts (${(inv.top_districts||[]).length})</option>` +
+        (inv.top_districts || []).map(([d, n]) => `<option value="${d}">${d} (${n})</option>`).join("");
+    }
+  }
+  loadMasterClips(0);
+}
+
+async function loadMasterClips(offset) {
+  const origin = document.getElementById("poolOrigin").value;
+  const dist = document.getElementById("poolDistrict").value;
+  const q = document.getElementById("poolSearch").value;
+  const res = await (await fetch(`/api/master_clips?origin=${encodeURIComponent(origin)}&district=${encodeURIComponent(dist)}&q=${encodeURIComponent(q)}&offset=${offset}`)).json();
+  document.getElementById("poolClipList").innerHTML = (res.clips || []).map(c => `
+    <div class="sample">
+      <div class="muted"><strong>${c.pool_origin}</strong> · ${c.source} · ${c.district || 'Unlabeled'} · ${c.duration_sec}s</div>
+      <div style="margin-top:6px; font-size:15px">${c.text}</div>
+      <audio controls preload="none" src="/api/master_wav?shard=${encodeURIComponent(c.shard)}&row=${c.row}"></audio>
+    </div>`).join("") || `<div class="muted">No matching clips found.</div>`;
+}
+
+async function loadNeuralSamples() {
+  const res = await (await fetch("/api/neural_samples")).json();
+  const samples = res.samples || [];
+  if (!samples.length) {
+    document.getElementById("neuralList").innerHTML = `<div class="muted">Neural cleaning (Demucs + DeepFilterNet3 + Silero VAD) is running... check back in a moment.</div>`;
+    return;
+  }
+  document.getElementById("neuralList").innerHTML = samples.map(s => `
+    <div class="sample">
+      <div class="muted"><strong>${s.district}</strong> · ${s.video_id} · ${s.duration_sec}s · agreement=${s.agreement}</div>
+      <div style="margin-top:6px; font-size:15px">${s.text}</div>
+      <div class="compare">
+        <div><div class="muted">BEFORE (Raw YouTube)</div><audio controls preload="none" src="/${s.before_wav}"></audio></div>
+        <div><div style="color:var(--ok); font-size:13px">AFTER (Demucs + DeepFilterNet3 + Silero VAD)</div><audio controls preload="none" src="/${s.after_wav}"></audio></div>
+      </div>
+    </div>`).join("");
+}
+
+async function loadClusters() {
+  DATA = await (await fetch("/api/clusters")).json();
+  document.getElementById("clusterList").innerHTML = DATA.clusters.map(c => `
+    <div class="c-item ${c.cluster_id === ACTIVE_ID ? 'active' : ''}" onclick="selectCluster(${c.cluster_id})">
+      <div><div><strong>Cluster #${c.cluster_id}</strong> <span class="muted">(${c.hours}h)</span></div><div class="muted">${c.clip_count.toLocaleString()} clips</div></div>
+      <span class="badge ${c.assigned_region ? 'done' : ''}">${c.assigned_region || 'Unlabeled'}</span>
+    </div>`).join("");
+  if (DATA.clusters.length) selectCluster(ACTIVE_ID);
+}
+
+function selectCluster(cid) {
+  ACTIVE_ID = cid;
+  const c = DATA.clusters.find(x => x.cluster_id === cid);
+  if (!c) return;
+  const hints = (c.nearest_labeled_districts || []).map(h => `${h.district} (${(h.similarity * 100).toFixed(1)}%)`).join(", ") || "None";
+  document.getElementById("detailPanel").innerHTML = `
+    <h3 style="margin-top:0">Cluster #${c.cluster_id} — ${c.clip_count.toLocaleString()} clips (${c.hours}h)</h3>
+    <div class="muted">Nearest labeled districts: <strong>${hints}</strong></div>
+    <div class="regions">${REGIONS.map((r, i) => `<button class="reg ${c.assigned_region === r ? 'selected' : ''}" onclick="saveLabel(${c.cluster_id}, '${r}')">[${i+1}] ${r}</button>`).join("")}</div>
+    ${c.samples.map(s => `<div class="sample"><div class="muted">#${s.rank+1} · ${s.source} · ${s.duration_sec}s</div><div style="margin-top:6px">${s.text}</div><audio controls preload="none" src="/${s.wav_file}"></audio></div>`).join("")}`;
+}
+
+async function saveLabel(cid, region) {
+  await fetch("/api/label", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({cluster_id: cid, region, district: ""}) });
+  await loadClusters();
+  selectCluster(cid);
+}
+
+async function loadDiffsAndTimeline() {
+  const diff = await (await fetch("/api/dialect_differences")).json();
+  const rows = (diff.profiles || []).map(p => `
+    <tr>
+      <td><strong>${p.region}</strong></td>
+      <td>${p.clips.toLocaleString()} (${p.hours}h)</td>
+      <td>${p.avg_sec}s</td>
+      <td>${p.kanglish_pct}%</td>
+      <td>${p.formal_pct}%</td>
+      <td>${p.colloquial_pct}%</td>
+      <td>${(p.distinctive_words || []).slice(0, 6).map(w => `<span class="badge">${w.word} (${w.lift}x)</span>`).join(" ")}</td>
+    </tr>`).join("");
+  document.getElementById("diffTable").innerHTML = rows
+    ? `<table style="width:100%; border-collapse:collapse; font-size:13px"><thead><tr style="border-bottom:1px solid var(--border); text-align:left"><th>Region / Register</th><th>Volume</th><th>Avg Len</th><th>Kanglish %</th><th>Formal %</th><th>Colloquial %</th><th>Distinctive Dialect Words (vs Global)</th></tr></thead><tbody>${rows}</tbody></table>`
+    : `<div class="muted">Computing dialect differences...</div>`;
+
+  const creator = await (await fetch("/api/creator_timeline")).json();
+  const vids = creator.videos || [];
+  document.getElementById("creatorTimeline").innerHTML = vids.length
+    ? vids.map(v => `
+      <div class="sample">
+        <div class="muted"><strong>${v.video_id}</strong> · ${v.title || ''} · Detected: <strong>${(v.detected_dialects || []).join(', ') || 'Pending'}</strong></div>
+        <div style="margin-top:6px; font-size:13px">${(v.timeline || []).map(t => `<div><code>${t.sec}s</code> ${t.dialect_hint ? `<span class="badge done">${t.dialect_hint}</span>` : ''} ${t.ocr_text}</div>`).join("")}</div>
+      </div>`).join("")
+    : `<div class="muted">Extracting social creator video subtitles/on-screen text timestamps...</div>`;
+}
+
+loadUnknown(true);
+loadMappings();
+</script>
+</body>
+</html>

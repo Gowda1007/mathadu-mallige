@@ -23,6 +23,7 @@ fn main() -> Result<(), String> {
         model_dir,
         lexicon_db: root.join("ml/data/kannada_32district_lexicon.db"),
         suite_db: root.join("ml/data/kannada_ai_suite.db"),
+        dialect_lexicon: root.join("ml/data/dialect_lexicon_v3.json"),
     };
 
     if !assets.status().asr_ready {

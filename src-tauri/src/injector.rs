@@ -59,14 +59,16 @@ pub fn inject_text_with_options(
     } else {
         mode
     };
-    let effective_font_id = if effective_mode == InputMode::Nudi && (font_id.is_empty() || font_id == "nudi") {
-        ctx.recommended_font_id.as_str()
-    } else {
-        font_id
-    };
+    let effective_font_id =
+        if effective_mode == InputMode::Nudi && (font_id.is_empty() || font_id == "nudi") {
+            ctx.recommended_font_id.as_str()
+        } else {
+            font_id
+        };
 
     let encoded = encode_text_for_mode(text, effective_mode, effective_font_id, custom_keymaps);
-    let effective_paste = paste_fallback || (effective_mode == InputMode::Nudi && ctx.is_word_or_dtp);
+    let effective_paste =
+        paste_fallback || (effective_mode == InputMode::Nudi && ctx.is_word_or_dtp);
 
     #[cfg(windows)]
     {
@@ -409,7 +411,9 @@ mod macos_impl {
                 .write_all(text.as_bytes())
                 .map_err(|e| format!("pbcopy write failed: {e}"))?;
         }
-        let status = child.wait().map_err(|e| format!("pbcopy wait failed: {e}"))?;
+        let status = child
+            .wait()
+            .map_err(|e| format!("pbcopy wait failed: {e}"))?;
         if !status.success() {
             return Err("pbcopy exited with an error".into());
         }

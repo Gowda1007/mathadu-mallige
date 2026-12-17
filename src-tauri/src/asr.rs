@@ -63,6 +63,7 @@ pub struct AsrAssets {
     pub model_dir: PathBuf,
     pub lexicon_db: PathBuf,
     pub suite_db: PathBuf,
+    pub dialect_lexicon: PathBuf,
 }
 
 impl AsrAssets {
@@ -75,25 +76,40 @@ impl AsrAssets {
         };
 
         let workspace_data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ml/data");
-        let bundled_model = resource("speech/kannada-asr-int8");
-        let local_model = crate::speech::models_directory().join("kannada-asr-int8");
-        let dev_model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../ml/kaggle_output/export/kannada-asr-int8");
-        let model_dir = [bundled_model, Some(local_model), Some(dev_model)]
+        let bundled_ctc = resource("speech/indic-conformer-ctc-int8");
+        let local_ctc = crate::speech::models_directory().join("indic-conformer-ctc-int8");
+        let dev_ctc =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ml/data/indic_conformer_ctc_int8");
+        let ctc_model = [bundled_ctc, Some(local_ctc), Some(dev_ctc)]
             .into_iter()
             .flatten()
-            .find(|dir| has_onnx_graphs(dir))
-            .unwrap_or_else(|| crate::speech::models_directory().join("kannada-asr-int8"));
+            .find(|dir| has_indic_ctc_graphs(dir));
+        let model_dir = ctc_model.unwrap_or_else(|| {
+            let bundled = resource("speech/kannada-asr-int8");
+            let local = crate::speech::models_directory().join("kannada-asr-int8");
+            let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../ml/kaggle_output/export/kannada-asr-int8");
+            [bundled, Some(local), Some(dev)]
+                .into_iter()
+                .flatten()
+                .find(|dir| has_whisper_graphs(dir))
+                .unwrap_or_else(|| {
+                    crate::speech::models_directory().join("indic-conformer-ctc-int8")
+                })
+        });
 
         let lexicon_db = resource("speech/kannada_32district_lexicon.db")
             .unwrap_or_else(|| workspace_data.join("kannada_32district_lexicon.db"));
         let suite_db = resource("speech/kannada_ai_suite.db")
             .unwrap_or_else(|| workspace_data.join("kannada_ai_suite.db"));
+        let dialect_lexicon = resource("speech/dialect_lexicon_v3.json")
+            .unwrap_or_else(|| workspace_data.join("dialect_lexicon_v3.json"));
 
         Self {
             model_dir,
             lexicon_db,
             suite_db,
+            dialect_lexicon,
         }
     }
 
@@ -119,6 +135,19 @@ impl AsrAssets {
 }
 
 fn has_onnx_graphs(dir: &Path) -> bool {
+    has_indic_ctc_graphs(dir) || has_whisper_graphs(dir)
+}
+
+fn has_indic_ctc_graphs(dir: &Path) -> bool {
+    dir.join("preprocessor.onnx").is_file()
+        && (dir.join("encoder.onnx").is_file() || dir.join("encoder_int8.onnx").is_file())
+        && dir.join("ctc_decoder_int8.onnx").is_file()
+        && dir.join("vocab.json").is_file()
+        && dir.join("language_masks.json").is_file()
+        && dir.join("config.json").is_file()
+}
+
+fn has_whisper_graphs(dir: &Path) -> bool {
     if !dir.is_dir() {
         return false;
     }
@@ -136,7 +165,10 @@ fn has_onnx_graphs(dir: &Path) -> bool {
         if lower.ends_with(".onnx") && lower.contains("encoder_model") {
             encoder = true;
         }
-        if lower.ends_with(".onnx") && lower.contains("decoder_model") && !lower.contains("with_past") {
+        if lower.ends_with(".onnx")
+            && lower.contains("decoder_model")
+            && !lower.contains("with_past")
+        {
             decoder = true;
         }
     }
@@ -146,8 +178,32 @@ fn has_onnx_graphs(dir: &Path) -> bool {
         && dir.join("prompt_tokens.json").is_file()
 }
 
+enum AsrEngine {
+    IndicCtc(crate::indic_ctc::IndicCtcEngine),
+    Whisper(WhisperOnnxEngine),
+}
+
+impl AsrEngine {
+    fn load(model_dir: &Path) -> Result<Self, String> {
+        if has_indic_ctc_graphs(model_dir) {
+            Ok(Self::IndicCtc(crate::indic_ctc::IndicCtcEngine::load(
+                model_dir,
+            )?))
+        } else {
+            Ok(Self::Whisper(WhisperOnnxEngine::load(model_dir)?))
+        }
+    }
+
+    fn transcribe(&mut self, samples: &[f32], mode: AsrMode) -> Result<String, String> {
+        match self {
+            Self::IndicCtc(engine) => engine.transcribe(samples),
+            Self::Whisper(engine) => engine.transcribe(samples, mode),
+        }
+    }
+}
+
 #[derive(Default, Clone)]
-pub struct AsrRuntime(Arc<Mutex<Option<WhisperOnnxEngine>>>);
+pub struct AsrRuntime(Arc<Mutex<Option<AsrEngine>>>);
 
 impl AsrRuntime {
     pub fn warm_up(&self, assets: &AsrAssets) {
@@ -156,7 +212,7 @@ impl AsrRuntime {
         }
         if let Ok(mut slot) = self.0.lock() {
             if slot.is_none() {
-                if let Ok(engine) = WhisperOnnxEngine::load(&assets.model_dir) {
+                if let Ok(engine) = AsrEngine::load(&assets.model_dir) {
                     *slot = Some(engine);
                 }
             }
@@ -170,14 +226,16 @@ impl AsrRuntime {
         mode: AsrMode,
     ) -> Result<String, String> {
         if samples_16khz.is_empty() {
-            return Err("No audio was captured. Speak into the microphone and try again.".to_string());
+            return Err(
+                "No audio was captured. Speak into the microphone and try again.".to_string(),
+            );
         }
         let mut slot = self
             .0
             .lock()
             .map_err(|_| "The local ASR engine is busy or unavailable".to_string())?;
         if slot.is_none() {
-            *slot = Some(WhisperOnnxEngine::load(&assets.model_dir)?);
+            *slot = Some(AsrEngine::load(&assets.model_dir)?);
         }
         let raw = slot
             .as_mut()
@@ -188,6 +246,7 @@ impl AsrRuntime {
             mode,
             &assets.lexicon_db,
             &assets.suite_db,
+            &assets.dialect_lexicon,
         )
     }
 }
@@ -322,7 +381,9 @@ impl WhisperOnnxEngine {
             .try_extract_tensor::<f32>()
             .map_err(|e| format!("Whisper encoder output is not float32: {e}"))?;
         if hidden_shape.len() != 3 {
-            return Err(format!("Unexpected Whisper encoder output shape: {hidden_shape:?}"));
+            return Err(format!(
+                "Unexpected Whisper encoder output shape: {hidden_shape:?}"
+            ));
         }
         let hidden_array = Array3::from_shape_vec(
             (
@@ -359,7 +420,12 @@ impl WhisperOnnxEngine {
             .decoder
             .inputs()
             .iter()
-            .find(|input| input.name().to_ascii_lowercase().contains("encoder_hidden_states"))
+            .find(|input| {
+                input
+                    .name()
+                    .to_ascii_lowercase()
+                    .contains("encoder_hidden_states")
+            })
             .map(|input| input.name().to_string())
             .ok_or_else(|| "Whisper decoder has no encoder_hidden_states input".to_string())?;
 
@@ -412,7 +478,10 @@ impl WhisperOnnxEngine {
                     .into_dyn();
                 let mut feed: Vec<(String, ort::session::SessionInputValue<'_>)> =
                     Vec::with_capacity(kv_cache.len() + 1);
-                feed.push((input_ids_name.clone(), ort::session::SessionInputValue::from(step_val)));
+                feed.push((
+                    input_ids_name.clone(),
+                    ort::session::SessionInputValue::from(step_val),
+                ));
                 for (k, v) in &kv_cache {
                     feed.push((k.clone(), ort::session::SessionInputValue::from(v)));
                 }
@@ -421,9 +490,9 @@ impl WhisperOnnxEngine {
                     .map_err(|e| format!("Whisper KV-cache step failed: {e}"))?;
 
                 next = select_next_token(
-                    p_out
-                        .get(&self.decoder_output_name)
-                        .ok_or_else(|| "Whisper KV decoder returned no logits tensor".to_string())?,
+                    p_out.get(&self.decoder_output_name).ok_or_else(|| {
+                        "Whisper KV decoder returned no logits tensor".to_string()
+                    })?,
                     &generated,
                     self.eos_id,
                 )?;
@@ -498,12 +567,16 @@ fn find_graph(dir: &Path, pattern: &str, decoder: bool) -> Result<PathBuf, Strin
         })
         .collect::<Vec<_>>();
     paths.sort_by_key(|path| {
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         !name.to_ascii_lowercase().contains("quantized")
     });
-    paths.into_iter().next().ok_or_else(|| {
-        format!("Missing {pattern} ONNX graph in {}", dir.display())
-    })
+    paths
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("Missing {pattern} ONNX graph in {}", dir.display()))
 }
 
 fn log_mel_features(samples: &[f32]) -> Result<Vec<f32>, String> {
@@ -528,7 +601,10 @@ fn log_mel_features(samples: &[f32]) -> Result<Vec<f32>, String> {
     for frame in 0..N_FRAMES {
         let center = frame * HOP_LENGTH;
         for n in 0..N_FFT {
-            let source = reflect_sample_index(center as isize + n as isize - (N_FFT / 2) as isize, sample_count);
+            let source = reflect_sample_index(
+                center as isize + n as isize - (N_FFT / 2) as isize,
+                sample_count,
+            );
             spectrum[n] = Complex32::new(audio[source] * window[n], 0.0);
         }
         fft.process(&mut spectrum);
@@ -599,6 +675,7 @@ fn postprocess_text(
     mode: AsrMode,
     lexicon_path: &Path,
     suite_path: &Path,
+    dialect_lexicon_path: &Path,
 ) -> Result<String, String> {
     let normalized = normalize_kannada(input);
     if normalized.is_empty() {
@@ -630,7 +707,64 @@ fn postprocess_text(
             previous_core = core.to_string();
         }
     }
-    Ok(output.join(" "))
+    let output = output.join(" ");
+    if matches!(mode, AsrMode::Formal | AsrMode::Unprompted) {
+        Ok(apply_standard_meaning_mappings(
+            &output,
+            dialect_lexicon_path,
+        ))
+    } else {
+        Ok(output)
+    }
+}
+
+fn apply_standard_meaning_mappings(text: &str, path: &Path) -> String {
+    let Ok(bytes) = std::fs::read(path) else {
+        return text.to_string();
+    };
+    let Ok(root) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return text.to_string();
+    };
+    let mut meanings: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+    if let Some(classes) = root.get("lexicon").and_then(serde_json::Value::as_object) {
+        for class in classes.values() {
+            if let Some(mappings) = class
+                .get("ground_truth_mappings")
+                .and_then(serde_json::Value::as_array)
+            {
+                for mapping in mappings {
+                    let phrase = mapping
+                        .get("phrase")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let meaning = mapping
+                        .get("standard_meaning")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if !phrase.is_empty() && !meaning.is_empty() {
+                        meanings
+                            .entry(phrase.to_string())
+                            .or_default()
+                            .insert(meaning.to_string());
+                    }
+                }
+            }
+        }
+    }
+    let mut unique = meanings
+        .into_iter()
+        .filter_map(|(phrase, forms)| {
+            (forms.len() == 1).then(|| (phrase, forms.into_iter().next().unwrap_or_default()))
+        })
+        .collect::<Vec<_>>();
+    unique.sort_by_key(|(phrase, _)| std::cmp::Reverse(phrase.chars().count()));
+    unique
+        .into_iter()
+        .fold(text.to_string(), |result, (phrase, meaning)| {
+            result.replace(&phrase, &meaning)
+        })
 }
 
 fn normalize_kannada(text: &str) -> String {
@@ -685,7 +819,11 @@ fn contains_kannada_char(ch: char) -> bool {
 
 fn is_known_word(lexicon: &Connection, suite: &Connection, word: &str) -> Result<bool, String> {
     let exact = lexicon
-        .query_row("SELECT 1 FROM words WHERE word = ?1 LIMIT 1", [word], |_| Ok(()))
+        .query_row(
+            "SELECT 1 FROM words WHERE word = ?1 LIMIT 1",
+            [word],
+            |_| Ok(()),
+        )
         .optional()
         .map_err(|e| format!("Kannada lexicon lookup failed: {e}"))?
         .is_some();
@@ -772,10 +910,18 @@ fn suggest_word(
                 .optional()
                 .map_err(|e| format!("Kannada bigram lookup failed: {e}"))?
                 .is_some();
-            if exists { 0.08 } else { 0.0 }
+            if exists {
+                0.08
+            } else {
+                0.0
+            }
         };
         let score = similarity + frequency_bonus + bigram_bonus;
-        if best.as_ref().map(|(_, best_score)| score > *best_score).unwrap_or(true) {
+        if best
+            .as_ref()
+            .map(|(_, best_score)| score > *best_score)
+            .unwrap_or(true)
+        {
             best = Some((candidate, score));
         }
     }
@@ -801,10 +947,42 @@ fn edit_distance(left: &str, right: &str) -> usize {
 
 fn candidate_stems(word: &str) -> Vec<String> {
     const SUFFIXES: &[&str] = &[
-        "ಗಳಿಂದಾಗಿ", "ಗಳಿಗಾಗಿ", "ಗಳೊಂದಿಗೆ", "ಗಳಲ್ಲಿ", "ಗಳಿಂದ", "ಗಳಿಗೆ", "ಗಳನ್ನು", "ಗಳೇ",
-        "ಗಳು", "ಗಳ", "ಕ್ಕಾಗಿ", "ಕ್ಕಿಂತ", "ಕ್ಕೆ", "ಯನ್ನು", "ಯಿಂದ", "ಯಲ್ಲಿ", "ಯದು", "ಯೇ",
-        "ವನ್ನು", "ದಿಂದ", "ನಲ್ಲಿ", "ಲ್ಲಿ", "ಅನ್ನು", "ಇಂದ", "ಇಗೆ", "ಕ್ಕು", "ಗೆ", "ಕೆ", "ನು",
-        "ಳು", "ರು", "ಆಗಿ", "ಅಂತ", "ಎಂದು", "ಅಲ್ಲ", "ಇಲ್ಲ",
+        "ಗಳಿಂದಾಗಿ",
+        "ಗಳಿಗಾಗಿ",
+        "ಗಳೊಂದಿಗೆ",
+        "ಗಳಲ್ಲಿ",
+        "ಗಳಿಂದ",
+        "ಗಳಿಗೆ",
+        "ಗಳನ್ನು",
+        "ಗಳೇ",
+        "ಗಳು",
+        "ಗಳ",
+        "ಕ್ಕಾಗಿ",
+        "ಕ್ಕಿಂತ",
+        "ಕ್ಕೆ",
+        "ಯನ್ನು",
+        "ಯಿಂದ",
+        "ಯಲ್ಲಿ",
+        "ಯದು",
+        "ಯೇ",
+        "ವನ್ನು",
+        "ದಿಂದ",
+        "ನಲ್ಲಿ",
+        "ಲ್ಲಿ",
+        "ಅನ್ನು",
+        "ಇಂದ",
+        "ಇಗೆ",
+        "ಕ್ಕು",
+        "ಗೆ",
+        "ಕೆ",
+        "ನು",
+        "ಳು",
+        "ರು",
+        "ಆಗಿ",
+        "ಅಂತ",
+        "ಎಂದು",
+        "ಅಲ್ಲ",
+        "ಇಲ್ಲ",
     ];
     let mut stems = vec![word.to_string()];
     let count = word.chars().count();
@@ -925,7 +1103,9 @@ fn select_next_token(
         let token = idx as u32;
         if token != eos_id {
             if let Some(prefix) = last_five {
-                let ngram_seen = generated.windows(6).any(|w| w[..5] == *prefix && w[5] == token);
+                let ngram_seen = generated
+                    .windows(6)
+                    .any(|w| w[..5] == *prefix && w[5] == token);
                 if ngram_seen {
                     continue;
                 }

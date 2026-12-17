@@ -37,10 +37,18 @@ pub fn detected_nudi_font_id() -> &'static str {
     static NUDI_FONT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NUDI_FONT.get_or_init(|| {
         let report = crate::fonts::scan_font_status();
-        if let Some(f) = report.families.iter().find(|f| f.installed && f.id.starts_with("nudi")) {
+        if let Some(f) = report
+            .families
+            .iter()
+            .find(|f| f.installed && f.id.starts_with("nudi"))
+        {
             return f.id.clone();
         }
-        if let Some(f) = report.families.iter().find(|f| f.installed && f.id != "noto") {
+        if let Some(f) = report
+            .families
+            .iter()
+            .find(|f| f.installed && f.id != "noto")
+        {
             return f.id.clone();
         }
         "nudi".to_owned()
@@ -104,10 +112,15 @@ mod windows_ctx {
     use std::sync::atomic::{AtomicIsize, Ordering};
     use windows::Win32::{
         Foundation::{CloseHandle, HWND},
-        System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
+        System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        },
         UI::{
             Input::KeyboardAndMouse::GetKeyboardLayout,
-            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow},
+            WindowsAndMessaging::{
+                GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+            },
         },
     };
 
@@ -159,7 +172,14 @@ mod windows_ctx {
                 if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                     let mut buf = [0u16; 260];
                     let mut len = buf.len() as u32;
-                    if QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok() {
+                    if QueryFullProcessImageNameW(
+                        handle,
+                        PROCESS_NAME_WIN32,
+                        windows::core::PWSTR(buf.as_mut_ptr()),
+                        &mut len,
+                    )
+                    .is_ok()
+                    {
                         let full = String::from_utf16_lossy(&buf[..len as usize]);
                         if let Some(name) = full.rsplit('\\').next() {
                             process_name = name.to_owned();

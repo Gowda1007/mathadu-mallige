@@ -65,27 +65,25 @@ def ensure_export_stack() -> None:
         )
 
 
-def get_hf_token() -> str:
-    token = os.environ.get("HF_TOKEN")
-    if not token:
+def get_hf_tokens() -> tuple[str, str]:
+    read_token = os.environ.get("HF_TOKEN")
+    write_token = os.environ.get("HF_TOKEN_II")
+    if not read_token or not write_token:
         from kaggle_secrets import UserSecretsClient
 
         client = UserSecretsClient()
-        for attempt in range(3):
-            try:
-                token = client.get_secret("HF_TOKEN")
-                break
-            except Exception as exc:
-                if attempt == 2:
-                    raise RuntimeError(
-                        "Kaggle could not read the HF_TOKEN secret after 3 attempts. "
-                        "Check that the secret is enabled for this notebook."
-                    ) from exc
-                time.sleep(5)
-    if not token:
-        raise RuntimeError("Kaggle secret HF_TOKEN is missing or not enabled for this notebook.")
-    os.environ["HF_TOKEN"] = token.strip()
-    return token.strip()
+        for name in ("HF_TOKEN", "HF_TOKEN_II"):
+            if name == "HF_TOKEN" and not read_token:
+                read_token = client.get_secret(name)
+            elif name == "HF_TOKEN_II" and not write_token:
+                write_token = client.get_secret(name)
+    if not read_token or not write_token:
+        raise RuntimeError("Both HF_TOKEN (read) and HF_TOKEN_II (write) must be enabled for this notebook.")
+    read_token = read_token.strip()
+    write_token = write_token.strip()
+    os.environ["HF_TOKEN"] = read_token
+    os.environ["HF_TOKEN_II"] = write_token
+    return read_token, write_token
 
 
 def write_prompt_tokens(processor, *folders: Path) -> None:
@@ -111,9 +109,11 @@ def main() -> None:
     from peft import PeftModel
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
-    token = get_hf_token()
-    api = HfApi(token=token)
-    remote_files = api.list_repo_files(REPO_ID, repo_type="model")
+    read_token, write_token = get_hf_tokens()
+    read_api = HfApi(token=read_token)
+    write_api = HfApi(token=write_token)
+    write_api.create_repo(REPO_ID, repo_type="model", private=True, exist_ok=True)
+    remote_files = read_api.list_repo_files(REPO_ID, repo_type="model")
     checkpoint_prefix = f"checkpoint-{CHECKPOINT_STEP}/"
     required = {
         checkpoint_prefix + "adapter_config.json",
@@ -132,7 +132,7 @@ def main() -> None:
             repo_type="model",
             allow_patterns=[f"checkpoint-{CHECKPOINT_STEP}/*"],
             local_dir=str(checkpoint_root),
-            token=token,
+            token=read_token,
             force_download=True,
         )
     )
@@ -150,11 +150,11 @@ def main() -> None:
         BASE_MODEL,
         language="Kannada",
         task="transcribe",
-        token=token,
+        token=read_token,
     )
     base = WhisperForConditionalGeneration.from_pretrained(
         BASE_MODEL,
-        token=token,
+        token=read_token,
         dtype="float32",
         low_cpu_mem_usage=True,
     )
@@ -203,20 +203,20 @@ def main() -> None:
     if not has_encoder or not has_decoder or not (int8_dir / "tokenizer.json").is_file():
         raise RuntimeError(f"Incomplete int8 export. Files: {sorted(p.name for p in int8_dir.iterdir())}")
 
-    api.upload_folder(
+    write_api.upload_folder(
         folder_path=str(merged_dir),
         path_in_repo="export/kannada-asr-merged",
         repo_id=REPO_ID,
         repo_type="model",
     )
-    api.upload_folder(
+    write_api.upload_folder(
         folder_path=str(int8_dir),
         path_in_repo="export/kannada-asr-int8",
         repo_id=REPO_ID,
         repo_type="model",
     )
 
-    uploaded = api.list_repo_files(REPO_ID, repo_type="model")
+    uploaded = read_api.list_repo_files(REPO_ID, repo_type="model")
     final_graphs = [
         name for name in uploaded
         if name.startswith("export/kannada-asr-int8/") and name.lower().endswith(".onnx")

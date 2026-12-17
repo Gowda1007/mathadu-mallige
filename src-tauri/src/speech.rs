@@ -39,8 +39,16 @@ pub fn inspect_onnx_model(path: &std::path::Path) -> Result<OnnxModelInfo, Strin
         .commit_from_file(path)
         .map_err(|e| format!("Failed to load ONNX model {}: {e}", path.display()))?;
 
-    let inputs = session.inputs().iter().map(|i| i.name().to_string()).collect();
-    let outputs = session.outputs().iter().map(|o| o.name().to_string()).collect();
+    let inputs = session
+        .inputs()
+        .iter()
+        .map(|i| i.name().to_string())
+        .collect();
+    let outputs = session
+        .outputs()
+        .iter()
+        .map(|o| o.name().to_string())
+        .collect();
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -187,8 +195,16 @@ pub fn compute_rms_i16(samples: &[i16]) -> f32 {
 pub fn default_input_device_name() -> Option<String> {
     let host = cpal::default_host();
     host.default_input_device()
-        .or_else(|| host.input_devices().ok().and_then(|mut devices| devices.next()))
-        .map(|device| device.name().unwrap_or_else(|_| "System default microphone".to_owned()))
+        .or_else(|| {
+            host.input_devices()
+                .ok()
+                .and_then(|mut devices| devices.next())
+        })
+        .map(|device| {
+            device
+                .name()
+                .unwrap_or_else(|_| "System default microphone".to_owned())
+        })
         .filter(|name| !name.trim().is_empty())
 }
 
@@ -232,10 +248,11 @@ impl NativeMicState {
             .name("mallige-cpal-mic".to_string())
             .spawn(move || {
                 let host = cpal::default_host();
-                let Some(device) = host
-                    .default_input_device()
-                    .or_else(|| host.input_devices().ok().and_then(|mut devices| devices.next()))
-                else {
+                let Some(device) = host.default_input_device().or_else(|| {
+                    host.input_devices()
+                        .ok()
+                        .and_then(|mut devices| devices.next())
+                }) else {
                     let _ = tx.send(Err("No default microphone input device found".to_string()));
                     return;
                 };
