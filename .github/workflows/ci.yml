@@ -53,6 +53,7 @@ jobs:
             ml/kaggle_output/export/kannada-asr-int8/encoder_model_quantized.onnx \
             ml/kaggle_output/export/kannada-asr-int8/tokenizer.json \
             ml/kaggle_output/export/kannada-asr-int8/prompt_tokens.json
+          [ -f ml/data/dialect_lexicon_v3.json ] || echo '{}' > ml/data/dialect_lexicon_v3.json
 
       - name: Run Rust workspace tests
         run: cargo test --workspace
