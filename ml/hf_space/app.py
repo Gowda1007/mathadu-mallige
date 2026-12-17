@@ -1,17 +1,15 @@
-"""Hugging Face Space entrypoint mounting FastAPI (/health, /transcribe) + Gradio UI."""
+"""Hugging Face Space entrypoint serving /health, /transcribe + Gradio UI."""
 
 from __future__ import annotations
 
 import os
 import spaces
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import Header, HTTPException, Query, Request
 import gradio as gr
-import uvicorn
 
 from server import ASR_SEMAPHORE, ASR_TOKEN, OnnxKannadaAsr
 
 ENGINE: OnnxKannadaAsr | None = None
-api = FastAPI(title="Mathadu Mallige Cloud ASR")
 
 
 def get_engine() -> OnnxKannadaAsr:
@@ -21,17 +19,10 @@ def get_engine() -> OnnxKannadaAsr:
     return ENGINE
 
 
-@api.api_route("/", methods=["GET", "HEAD"])
-def root() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@api.get("/health")
 def health() -> dict[str, bool]:
     return {"ok": True}
 
 
-@api.post("/transcribe")
 async def transcribe(
     request: Request,
     mode: str = Query(default="casual"),
@@ -63,8 +54,6 @@ with gr.Blocks(title="Mathadu Mallige Cloud ASR") as demo:
     btn = gr.Button("Status", visible=False)
     out = gr.Textbox(visible=False)
     btn.click(fn=_zerogpu_noop, outputs=out)
-
-app = gr.mount_gradio_app(api, demo, path="/ui", ssr_mode=False)
 
 if __name__ == "__main__":
     app, _, _ = demo.launch(
