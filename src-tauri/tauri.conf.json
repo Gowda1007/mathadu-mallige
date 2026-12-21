@@ -1,6 +1,6 @@
 {
   "$schema": "./gen/schemas/desktop-schema.json",
-  "productName": "Mathadu Mallige",
+  "productName": "Mallige",
   "version": "0.3.0",
   "identifier": "com.mathadumallige.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Mathadu Mallige",
+        "title": "Mallige",
         "width": 900,
         "height": 640,
         "minWidth": 640,

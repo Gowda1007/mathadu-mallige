@@ -76,7 +76,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Mathadu Mallige v__VERSION__'
+          releaseName: 'Mallige v__VERSION__'
           releaseBody: 'Automated cross-platform installer release (Windows x64, Linux x64, macOS Apple Silicon & Intel).'
           releaseDraft: true
           prerelease: false

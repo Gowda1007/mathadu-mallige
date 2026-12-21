@@ -1,4 +1,4 @@
-# Mathadu Mallige v3 ASR Pipeline (`v0.3.0`)
+# Mallige v3 ASR Pipeline (`v0.3.0`)
 
 ## Architecture
 

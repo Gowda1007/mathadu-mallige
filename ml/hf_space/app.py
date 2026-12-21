@@ -50,8 +50,8 @@ def _zerogpu_noop() -> str:
     return "ready"
 
 
-with gr.Blocks(title="Mathadu Mallige Cloud ASR") as demo:
-    gr.Markdown("## Mathadu Mallige Cloud ASR Worker\nEndpoints: `GET /health`, `POST /transcribe?mode=casual`")
+with gr.Blocks(title="Mallige Cloud ASR") as demo:
+    gr.Markdown("## Mallige Cloud ASR Worker\nEndpoints: `GET /health`, `POST /transcribe?mode=casual`")
     btn = gr.Button("Status", visible=False)
     out = gr.Textbox(visible=False)
     btn.click(fn=_zerogpu_noop, outputs=out)

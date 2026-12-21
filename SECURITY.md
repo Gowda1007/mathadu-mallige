@@ -1,6 +1,6 @@
 # Security Policy
 
-Mathadu Mallige is pre-release software and has not completed its planned
+Mallige is pre-release software and has not completed its planned
 security-hardening milestone. No release should be treated as security-audited.
 
 ## Reporting a vulnerability

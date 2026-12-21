@@ -1,4 +1,4 @@
-# Mathadu Mallige v2 — Kannada ASR Data & Training Pipeline
+# Mallige v2 — Kannada ASR Data & Training Pipeline
 
 ## 1. Corpus Ingestion & Deduplication
 - **Sources combined (`ml/ingest_extra_datasets.py`, `ml/merge_and_dedup_shards.py`):**

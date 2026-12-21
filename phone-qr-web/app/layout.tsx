@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Mathadu Mallige · Phone companion",
+  title: "Mallige · Phone companion",
   description: "Speak or type on your phone and send Kannada text to Mallige on your PC.",
-  applicationName: "Mathadu Mallige",
+  applicationName: "Mallige",
   appleWebApp: { capable: true, title: "Mallige", statusBarStyle: "black-translucent" },
 };
 

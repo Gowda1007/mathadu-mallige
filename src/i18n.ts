@@ -286,7 +286,7 @@ export const UI_COPY: Record<ResolvedUiLang, UiStrings> = {
     autoUpdateOff: "Auto Off",
     checkNow: "Check Now",
     checkingUpdates: "Checking...",
-    aboutVersionTitle: "Mathadu Mallige v0.1.0",
+    aboutVersionTitle: "Mallige v0.1.0",
     aboutVersionSub: "Offline Kannada voice & Nudi bridge · GPL-3.0.",
     githubBtn: "GitHub",
     helpIssuesBtn: "Issues",

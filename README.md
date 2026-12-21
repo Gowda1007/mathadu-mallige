@@ -1,8 +1,8 @@
-# Mathadu Mallige · ಮಾತಾಡು ಮಲ್ಲಿಗೆ
+# Mallige · ಮಾತಾಡು ಮಲ್ಲಿಗೆ
 
 > **Speak Freely in Kannada.** · **ಸ್ವಚ್ಛಂದವಾಗಿ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.**
 
-Mathadu Mallige is an offline cross-OS Kannada voice & typing bridge built with Tauri 2 (Windows 10/11, macOS, and Linux). The Rust workspace keeps the deterministic Kannada codec (`Unicode ↔ Nudi / Legacy`) independent from the desktop shell.
+Mallige is an offline cross-OS Kannada voice & typing bridge built with Tauri 2 (Windows 10/11, macOS, and Linux). The Rust workspace keeps the deterministic Kannada codec (`Unicode ↔ Nudi / Legacy`) independent from the desktop shell.
 
 > **Development status:** `v0.2.0`. Windows `.msi` and NSIS `.exe` installers bundle the Stage-2 `kannada-asr-int8` ONNX model (`src-tauri/src/asr.rs`), 32-district lexicon/AI SQLite DBs, and Next.js cross-network phone relay (`phone-qr-web/`) with optional Render ASR (`ml/render_asr/`). Cross-OS CI & `v*` tag releases run in `.github/workflows/{ci,release}.yml`.
 
@@ -54,4 +54,4 @@ Contributions and bug reports are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING
 
 ## License
 
-Mathadu Mallige and its Rust workspace crates are licensed under **GPL-3.0-or-later**. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+Mallige and its Rust workspace crates are licensed under **GPL-3.0-or-later**. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

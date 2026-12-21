@@ -1,6 +1,6 @@
-# Mathadu Mallige Phone Relay
+# Mallige Phone Relay
 
-This is the full-stack phone companion for Mathadu Mallige. Deploy this folder as a Next.js project on Vercel. The phone captures microphone audio in the browser, Vercel relays encrypted-in-transit WebSocket frames, and the Windows app runs the local ONNX model and types the result. Audio is not sent to an ASR provider or stored by this app.
+This is the full-stack phone companion for Mallige. Deploy this folder as a Next.js project on Vercel. The phone captures microphone audio in the browser, Vercel relays encrypted-in-transit WebSocket frames, and the Windows app runs the local ONNX model and types the result. Audio is not sent to an ASR provider or stored by this app.
 
 ## Deploy to Vercel
 

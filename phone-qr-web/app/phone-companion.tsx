@@ -313,7 +313,7 @@ export default function PhoneCompanion() {
   return (
     <main className="phone-page">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Mathadu Mallige phone companion">
+        <a className="brand" href="/" aria-label="Mallige phone companion">
           <span className="brand-mark" aria-hidden="true">ಮ</span>
           <span><strong>ಮಾತಾಡು ಮಲ್ಲಿಗೆ</strong><small>{route}</small></span>
         </a>

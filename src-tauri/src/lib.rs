@@ -549,7 +549,7 @@ async fn sync_petals_overlay(
         "petals-overlay",
         WebviewUrl::App("index.html?overlay=petals".into()),
     )
-    .title("Mathadu Mallige Petals")
+    .title("Mallige Petals")
     .inner_size(w, h)
     .position(0.0, 0.0)
     .decorations(false)
@@ -774,7 +774,7 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
         .unwrap_or_else(|| tauri::image::Image::new_owned(vec![20, 107, 93, 255], 1, 1));
     TrayIconBuilder::with_id("mathadu-mallige-tray")
         .icon(icon)
-        .tooltip("Mathadu Mallige - Modern Kannada Voice. Classic Nudi Support.")
+        .tooltip("Mallige - Modern Kannada Voice. Classic Nudi Support.")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {

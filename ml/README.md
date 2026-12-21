@@ -1,4 +1,4 @@
-# Mathadu Mallige ML Pipeline (`ml/`)
+# Mallige ML Pipeline (`ml/`)
 
 All training/benchmark scripts live here as separate, restartable jobs (never one giant 12-hour script):
 

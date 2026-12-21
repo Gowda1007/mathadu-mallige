@@ -1,6 +1,6 @@
 # Code of Conduct
 
-We want Mathadu Mallige to be a welcoming, respectful project for people with
+We want Mallige to be a welcoming, respectful project for people with
 different backgrounds and levels of experience. Be considerate, discuss ideas
 in good faith, accept constructive feedback, and focus criticism on the work
 rather than the person.

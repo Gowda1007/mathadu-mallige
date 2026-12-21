@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in Mathadu Mallige. The project is in early
+Thanks for your interest in Mallige. The project is in early
 development, so please open an issue before making a large or phase-changing
 contribution.
 
