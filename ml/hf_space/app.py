@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import spaces
 from fastapi import Header, HTTPException, Query, Request
+from fastapi.routing import APIRoute
 import gradio as gr
 
 from server import ASR_SEMAPHORE, ASR_TOKEN, OnnxKannadaAsr
@@ -62,6 +63,6 @@ if __name__ == "__main__":
         ssr_mode=False,
         prevent_thread_lock=True,
     )
-    app.add_api_route("/health", health, methods=["GET"])
-    app.add_api_route("/transcribe", transcribe, methods=["POST"])
+    app.router.routes.insert(0, APIRoute("/health", health, methods=["GET"]))
+    app.router.routes.insert(1, APIRoute("/transcribe", transcribe, methods=["POST"]))
     demo.block_thread()
